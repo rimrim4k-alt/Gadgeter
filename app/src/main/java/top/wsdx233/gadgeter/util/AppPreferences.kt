@@ -1,0 +1,129 @@
+package top.wsdx233.gadgeter.util
+
+import android.content.Context
+import android.content.res.Configuration
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
+
+enum class ThemeMode(val key: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark");
+
+    companion object {
+        fun fromKey(key: String?): ThemeMode =
+            entries.firstOrNull { it.key == key } ?: SYSTEM
+    }
+}
+
+data class LanguageOption(
+    val code: String,
+    val nativeName: String,
+    val englishName: String,
+    val countryCode: String
+)
+
+object AppPreferences {
+    private const val PREFS_NAME = "gadgeter_settings"
+    private const val KEY_THEME_MODE = "theme_mode"
+    private const val KEY_LANGUAGE = "app_language"
+    private const val KEY_ONBOARDING_SEEN = "onboarding_seen"
+    private const val KEY_DISMISSED_UPDATE_TAG = "dismissed_update_tag"
+
+    val supportedLanguages: List<LanguageOption> = listOf(
+        LanguageOption("system", "System Default", "Device language", "GLOBAL"),
+        LanguageOption("ar", "العربية", "Arabic", "SA"),
+        LanguageOption("en", "English", "English", "GB"),
+        LanguageOption("zh", "中文", "Chinese", "CN"),
+        LanguageOption("hi", "हिन्दी", "Hindi", "IN"),
+        LanguageOption("id", "Bahasa Indonesia", "Indonesian", "ID"),
+        LanguageOption("pt", "Português", "Portuguese", "PT"),
+        LanguageOption("es", "Español", "Spanish", "ES"),
+        LanguageOption("ja", "日本語", "Japanese", "JP"),
+        LanguageOption("fr", "Français", "French", "FR"),
+        LanguageOption("de", "Deutsch", "German", "DE"),
+        LanguageOption("ru", "Русский", "Russian", "RU"),
+        LanguageOption("tr", "Türkçe", "Turkish", "TR")
+    )
+
+    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    private val _languageCode = MutableStateFlow("system")
+    val languageCode: StateFlow<String> = _languageCode.asStateFlow()
+
+    private val _onboardingSeen = MutableStateFlow(false)
+    val onboardingSeen: StateFlow<Boolean> = _onboardingSeen.asStateFlow()
+
+    private var initialized = false
+
+    fun init(context: Context) {
+        if (initialized) return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        _themeMode.value = ThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.key))
+        _languageCode.value = prefs.getString(KEY_LANGUAGE, "system") ?: "system"
+        _onboardingSeen.value = prefs.getBoolean(KEY_ONBOARDING_SEEN, false)
+        initialized = true
+    }
+
+    fun markOnboardingSeen(context: Context) {
+        _onboardingSeen.value = true
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_ONBOARDING_SEEN, true)
+            .apply()
+    }
+
+    fun getDismissedUpdateTag(context: Context): String? =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_DISMISSED_UPDATE_TAG, null)
+
+    fun setDismissedUpdateTag(context: Context, tag: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_DISMISSED_UPDATE_TAG, tag)
+            .apply()
+    }
+
+    fun setThemeMode(context: Context, mode: ThemeMode) {
+        _themeMode.value = mode
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_THEME_MODE, mode.key)
+            .apply()
+    }
+
+    fun setLanguage(context: Context, code: String) {
+        _languageCode.value = code
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LANGUAGE, code)
+            .apply()
+    }
+
+    fun getSavedLanguage(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_LANGUAGE, "system") ?: "system"
+    }
+
+    fun findLanguage(code: String): LanguageOption =
+        supportedLanguages.firstOrNull { it.code == code } ?: supportedLanguages.first()
+
+    fun isRtlLanguage(code: String): Boolean {
+        val effective = if (code == "system") Locale.getDefault().language else code
+        return effective == "ar" || effective == "he" || effective == "fa" || effective == "ur"
+    }
+
+    fun wrapContext(base: Context): Context {
+        val code = getSavedLanguage(base)
+        if (code == "system") return base
+        val locale = Locale.forLanguageTag(code)
+        Locale.setDefault(locale)
+        val config = Configuration(base.resources.configuration)
+        config.setLocale(locale)
+        config.setLayoutDirection(locale)
+        return base.createConfigurationContext(config)
+    }
+}

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inject_gadget_title">Frida Gadget を注入</string>
+    <string name="inject_gadget_desc">APK を選択するとデバッグ用に自動変換します。</string>
+    <string name="remote_download">ダウンロード</string>
+    <string name="manual_specification">ローカルファイル</string>
+    <string name="built_in_app">内蔵</string>
+    <string name="select_frida_version">Frida バージョン:</string>
+    <string name="local_gadget_path">ローカル Frida Gadget (.so)</string>
+    <string name="custom_so_name">カスタム .so 名</string>
+    <string name="arch_selection_title">対象アーキテクチャ</string>
+    <string name="arch_auto_detect">自動検出</string>
+    <string name="arch_manual_select">手動選択</string>
+    <string name="advanced_options">詳細オプション</string>
+    <string name="btn_local_apk">ローカル APK</string>
+    <string name="btn_installed_app">インストール済み</string>
+    <string name="settings">設定</string>
+    <string name="general">一般</string>
+    <string name="more">その他</string>
+    <string name="language">言語</string>
+    <string name="search_languages">言語を検索...</string>
+    <string name="appearance">外観</string>
+    <string name="theme_system">システム設定</string>
+    <string name="theme_light">ライト</string>
+    <string name="theme_dark">ダーク</string>
+    <string name="app_version">バージョン</string>
+    <string name="clear_cache">キャッシュを削除</string>
+    <string name="back">戻る</string>
+    <string name="menu">メニュー</string>
+    <string name="processing">処理中</string>
+    <string name="success">完了</string>
+    <string name="gadget_injected">Gadget を注入しました！</string>
+    <string name="export_apk">書き出し</string>
+    <string name="share">共有</string>
+    <string name="install">インストール</string>
+    <string name="home">ホーム</string>
+    <string name="language_system_subtitle">端末の言語に従う</string>
+</resources>

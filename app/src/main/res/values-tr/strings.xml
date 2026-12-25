@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inject_gadget_title">Frida Gadget Ekle</string>
+    <string name="inject_gadget_desc">Hata ayıklamaya otomatik hazırlamak için bir APK seçin.</string>
+    <string name="remote_download">İndir</string>
+    <string name="manual_specification">Yerel dosya</string>
+    <string name="built_in_app">Dahili</string>
+    <string name="select_frida_version">Frida sürümü:</string>
+    <string name="local_gadget_path">Yerel Frida Gadget (.so)</string>
+    <string name="custom_so_name">Özel .so adı</string>
+    <string name="arch_selection_title">Hedef mimari</string>
+    <string name="arch_auto_detect">Otomatik</string>
+    <string name="arch_manual_select">Manuel</string>
+    <string name="advanced_options">Gelişmiş seçenekler</string>
+    <string name="btn_local_apk">Yerel APK</string>
+    <string name="btn_installed_app">Yüklü uygulama</string>
+    <string name="settings">Ayarlar</string>
+    <string name="general">Genel</string>
+    <string name="more">Diğer</string>
+    <string name="language">Dil</string>
+    <string name="search_languages">Dil ara...</string>
+    <string name="appearance">Görünüm</string>
+    <string name="theme_system">Sistem varsayılanı</string>
+    <string name="theme_light">Açık</string>
+    <string name="theme_dark">Koyu</string>
+    <string name="app_version">Sürüm</string>
+    <string name="clear_cache">Önbelleği temizle</string>
+    <string name="back">Geri</string>
+    <string name="menu">Menü</string>
+    <string name="processing">İşleniyor</string>
+    <string name="success">Başarılı</string>
+    <string name="gadget_injected">Gadget eklendi!</string>
+    <string name="export_apk">Dışa aktar</string>
+    <string name="share">Paylaş</string>
+    <string name="install">Yükle</string>
+    <string name="home">Ana sayfa</string>
+    <string name="language_system_subtitle">Cihaz dilini kullan</string>
+</resources>

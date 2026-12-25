@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inject_gadget_title">Frida Gadget इंजेक्ट करें</string>
+    <string name="inject_gadget_desc">डिबगिंग के लिए स्वतः तैयार करने हेतु APK चुनें।</string>
+    <string name="remote_download">डाउनलोड</string>
+    <string name="manual_specification">स्थानीय फ़ाइल</string>
+    <string name="built_in_app">अंतर्निहित</string>
+    <string name="select_frida_version">Frida संस्करण:</string>
+    <string name="local_gadget_path">स्थानीय Frida Gadget (.so)</string>
+    <string name="custom_so_name">कस्टम .so नाम</string>
+    <string name="arch_selection_title">लक्ष्य आर्किटेक्चर</string>
+    <string name="arch_auto_detect">स्वतः पहचान</string>
+    <string name="arch_manual_select">मैन्युअल चयन</string>
+    <string name="advanced_options">उन्नत विकल्प</string>
+    <string name="btn_local_apk">स्थानीय APK</string>
+    <string name="btn_installed_app">इंस्टॉल ऐप</string>
+    <string name="settings">सेटिंग्स</string>
+    <string name="general">सामान्य</string>
+    <string name="more">अधिक</string>
+    <string name="language">भाषा</string>
+    <string name="search_languages">भाषा खोजें...</string>
+    <string name="appearance">थीम</string>
+    <string name="theme_system">सिस्टम डिफ़ॉल्ट</string>
+    <string name="theme_light">हल्का</string>
+    <string name="theme_dark">गहरा</string>
+    <string name="app_version">संस्करण</string>
+    <string name="clear_cache">कैश साफ़ करें</string>
+    <string name="back">वापस</string>
+    <string name="menu">मेनू</string>
+    <string name="processing">प्रक्रिया चल रही है</string>
+    <string name="success">सफल</string>
+    <string name="gadget_injected">Gadget इंजेक्ट हो गया!</string>
+    <string name="export_apk">एक्सपोर्ट</string>
+    <string name="share">शेयर</string>
+    <string name="install">इंस्टॉल</string>
+    <string name="home">होम</string>
+    <string name="language_system_subtitle">डिवाइस की भाषा का पालन करें</string>
+</resources>

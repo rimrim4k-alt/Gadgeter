@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inject_gadget_title">Frida Gadget injizieren</string>
+    <string name="inject_gadget_desc">Wähle eine APK aus, um sie automatisch fürs Debugging vorzubereiten.</string>
+    <string name="remote_download">Download</string>
+    <string name="manual_specification">Lokale Datei</string>
+    <string name="built_in_app">Integriert</string>
+    <string name="select_frida_version">Frida-Version:</string>
+    <string name="local_gadget_path">Lokales Frida Gadget (.so)</string>
+    <string name="custom_so_name">Eigener .so-Name</string>
+    <string name="arch_selection_title">Zielarchitektur</string>
+    <string name="arch_auto_detect">Automatisch</string>
+    <string name="arch_manual_select">Manuell</string>
+    <string name="advanced_options">Erweiterte Optionen</string>
+    <string name="btn_local_apk">Lokale APK</string>
+    <string name="btn_installed_app">Installierte App</string>
+    <string name="settings">Einstellungen</string>
+    <string name="general">Allgemein</string>
+    <string name="more">Mehr</string>
+    <string name="language">Sprache</string>
+    <string name="search_languages">Sprachen suchen...</string>
+    <string name="appearance">Erscheinungsbild</string>
+    <string name="theme_system">Systemstandard</string>
+    <string name="theme_light">Hell</string>
+    <string name="theme_dark">Dunkel</string>
+    <string name="app_version">Version</string>
+    <string name="clear_cache">Cache leeren</string>
+    <string name="back">Zurück</string>
+    <string name="menu">Menü</string>
+    <string name="processing">Wird verarbeitet</string>
+    <string name="success">Erfolg</string>
+    <string name="gadget_injected">Gadget injiziert!</string>
+    <string name="export_apk">Exportieren</string>
+    <string name="share">Teilen</string>
+    <string name="install">Installieren</string>
+    <string name="home">Startseite</string>
+    <string name="language_system_subtitle">Gerätesprache folgen</string>
+</resources>

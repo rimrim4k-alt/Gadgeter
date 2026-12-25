@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inject_gadget_title">Inyectar Frida Gadget</string>
+    <string name="inject_gadget_desc">Selecciona un APK para prepararlo automáticamente para depuración.</string>
+    <string name="remote_download">Descarga remota</string>
+    <string name="manual_specification">Archivo local</string>
+    <string name="built_in_app">Integrado</string>
+    <string name="select_frida_version">Versión de Frida:</string>
+    <string name="local_gadget_path">Frida Gadget local (.so)</string>
+    <string name="custom_so_name">Nombre .so personalizado</string>
+    <string name="arch_selection_title">Arquitectura objetivo</string>
+    <string name="arch_auto_detect">Detectar automático</string>
+    <string name="arch_manual_select">Selección manual</string>
+    <string name="advanced_options">Opciones avanzadas</string>
+    <string name="btn_local_apk">APK local</string>
+    <string name="btn_installed_app">App instalada</string>
+    <string name="settings">Ajustes</string>
+    <string name="general">General</string>
+    <string name="more">Más</string>
+    <string name="language">Idioma</string>
+    <string name="search_languages">Buscar idiomas...</string>
+    <string name="appearance">Apariencia</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Oscuro</string>
+    <string name="app_version">Versión</string>
+    <string name="clear_cache">Limpiar caché</string>
+    <string name="back">Atrás</string>
+    <string name="menu">Menú</string>
+    <string name="processing">Procesando</string>
+    <string name="success">Éxito</string>
+    <string name="gadget_injected">¡Gadget inyectado!</string>
+    <string name="export_apk">Exportar</string>
+    <string name="share">Compartir</string>
+    <string name="install">Instalar</string>
+    <string name="home">Inicio</string>
+    <string name="language_system_subtitle">Seguir idioma del dispositivo</string>
+</resources>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inject_gadget_title">Внедрить Frida Gadget</string>
+    <string name="inject_gadget_desc">Выберите APK для автоматической подготовки к отладке.</string>
+    <string name="remote_download">Скачать</string>
+    <string name="manual_specification">Локальный файл</string>
+    <string name="built_in_app">Встроенный</string>
+    <string name="select_frida_version">Версия Frida:</string>
+    <string name="local_gadget_path">Локальный Frida Gadget (.so)</string>
+    <string name="custom_so_name">Имя файла .so</string>
+    <string name="arch_selection_title">Целевая архитектура</string>
+    <string name="arch_auto_detect">Автоопределение</string>
+    <string name="arch_manual_select">Вручную</string>
+    <string name="advanced_options">Дополнительно</string>
+    <string name="btn_local_apk">Локальный APK</string>
+    <string name="btn_installed_app">Приложения</string>
+    <string name="settings">Настройки</string>
+    <string name="general">Основные</string>
+    <string name="more">Ещё</string>
+    <string name="language">Язык</string>
+    <string name="search_languages">Поиск языка...</string>
+    <string name="appearance">Оформление</string>
+    <string name="theme_system">Как в системе</string>
+    <string name="theme_light">Светлая</string>
+    <string name="theme_dark">Тёмная</string>
+    <string name="app_version">Версия</string>
+    <string name="clear_cache">Очистить кэш</string>
+    <string name="back">Назад</string>
+    <string name="menu">Меню</string>
+    <string name="processing">Обработка</string>
+    <string name="success">Готово</string>
+    <string name="gadget_injected">Gadget внедрён!</string>
+    <string name="export_apk">Экспорт</string>
+    <string name="share">Поделиться</string>
+    <string name="install">Установить</string>
+    <string name="home">Домой</string>
+    <string name="language_system_subtitle">Использовать язык устройства</string>
+</resources>

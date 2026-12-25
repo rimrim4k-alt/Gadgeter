@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inject_gadget_title">Suntik Frida Gadget</string>
+    <string name="inject_gadget_desc">Pilih APK untuk disiapkan secara otomatis untuk debugging.</string>
+    <string name="remote_download">Unduh</string>
+    <string name="manual_specification">File lokal</string>
+    <string name="built_in_app">Bawaan</string>
+    <string name="select_frida_version">Versi Frida:</string>
+    <string name="local_gadget_path">Frida Gadget lokal (.so)</string>
+    <string name="custom_so_name">Nama .so kustom</string>
+    <string name="arch_selection_title">Arsitektur target</string>
+    <string name="arch_auto_detect">Deteksi otomatis</string>
+    <string name="arch_manual_select">Pilih manual</string>
+    <string name="advanced_options">Opsi lanjutan</string>
+    <string name="btn_local_apk">APK lokal</string>
+    <string name="btn_installed_app">App terpasang</string>
+    <string name="settings">Pengaturan</string>
+    <string name="general">Umum</string>
+    <string name="more">Lainnya</string>
+    <string name="language">Bahasa</string>
+    <string name="search_languages">Cari bahasa...</string>
+    <string name="appearance">Tampilan</string>
+    <string name="theme_system">Default sistem</string>
+    <string name="theme_light">Terang</string>
+    <string name="theme_dark">Gelap</string>
+    <string name="app_version">Versi</string>
+    <string name="clear_cache">Hapus cache</string>
+    <string name="back">Kembali</string>
+    <string name="menu">Menu</string>
+    <string name="processing">Memproses</string>
+    <string name="success">Berhasil</string>
+    <string name="gadget_injected">Gadget berhasil disuntik!</string>
+    <string name="export_apk">Ekspor</string>
+    <string name="share">Bagikan</string>
+    <string name="install">Pasang</string>
+    <string name="home">Beranda</string>
+    <string name="language_system_subtitle">Ikuti bahasa perangkat</string>
+</resources>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inject_gadget_title">Injecter Frida Gadget</string>
+    <string name="inject_gadget_desc">Sélectionnez un APK pour le préparer automatiquement au débogage.</string>
+    <string name="remote_download">Télécharger</string>
+    <string name="manual_specification">Fichier local</string>
+    <string name="built_in_app">Intégré</string>
+    <string name="select_frida_version">Version de Frida :</string>
+    <string name="local_gadget_path">Frida Gadget local (.so)</string>
+    <string name="custom_so_name">Nom .so personnalisé</string>
+    <string name="arch_selection_title">Architecture cible</string>
+    <string name="arch_auto_detect">Auto-détection</string>
+    <string name="arch_manual_select">Sélection manuelle</string>
+    <string name="advanced_options">Options avancées</string>
+    <string name="btn_local_apk">APK local</string>
+    <string name="btn_installed_app">App installée</string>
+    <string name="settings">Paramètres</string>
+    <string name="general">Général</string>
+    <string name="more">Plus</string>
+    <string name="language">Langue</string>
+    <string name="search_languages">Rechercher une langue...</string>
+    <string name="appearance">Apparence</string>
+    <string name="theme_system">Système</string>
+    <string name="theme_light">Clair</string>
+    <string name="theme_dark">Sombre</string>
+    <string name="app_version">Version</string>
+    <string name="clear_cache">Vider le cache</string>
+    <string name="back">Retour</string>
+    <string name="menu">Menu</string>
+    <string name="processing">Traitement</string>
+    <string name="success">Succès</string>
+    <string name="gadget_injected">Gadget injecté !</string>
+    <string name="export_apk">Exporter</string>
+    <string name="share">Partager</string>
+    <string name="install">Installer</string>
+    <string name="home">Accueil</string>
+    <string name="language_system_subtitle">Suivre la langue de l\'appareil</string>
+</resources>

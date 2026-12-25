@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inject_gadget_title">Injetar Frida Gadget</string>
+    <string name="inject_gadget_desc">Selecione um APK para prepará-lo automaticamente para depuração.</string>
+    <string name="remote_download">Baixar</string>
+    <string name="manual_specification">Arquivo local</string>
+    <string name="built_in_app">Integrado</string>
+    <string name="select_frida_version">Versão do Frida:</string>
+    <string name="local_gadget_path">Frida Gadget local (.so)</string>
+    <string name="custom_so_name">Nome .so personalizado</string>
+    <string name="arch_selection_title">Arquitetura alvo</string>
+    <string name="arch_auto_detect">Detectar auto</string>
+    <string name="arch_manual_select">Seleção manual</string>
+    <string name="advanced_options">Opções avançadas</string>
+    <string name="btn_local_apk">APK local</string>
+    <string name="btn_installed_app">App instalado</string>
+    <string name="settings">Configurações</string>
+    <string name="general">Geral</string>
+    <string name="more">Mais</string>
+    <string name="language">Idioma</string>
+    <string name="search_languages">Pesquisar idiomas...</string>
+    <string name="appearance">Aparência</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Escuro</string>
+    <string name="app_version">Versão</string>
+    <string name="clear_cache">Limpar cache</string>
+    <string name="back">Voltar</string>
+    <string name="menu">Menu</string>
+    <string name="processing">Processando</string>
+    <string name="success">Sucesso</string>
+    <string name="gadget_injected">Gadget injetado!</string>
+    <string name="export_apk">Exportar</string>
+    <string name="share">Compartilhar</string>
+    <string name="install">Instalar</string>
+    <string name="home">Início</string>
+    <string name="language_system_subtitle">Seguir idioma do dispositivo</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ink_black">#FF111317</color>
+    <color name="soft_gray">#FFF4F5F7</color>
+    <color name="border_gray">#FFE5E7EB</color>
+    <color name="muted_text">#FF667085</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>
