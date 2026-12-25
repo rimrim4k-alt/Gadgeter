@@ -104,7 +104,11 @@ object ApkInspector {
 
         if (!isBundle) {
             manifestConfig = ApkUtils.findAppConfig(inputFile)
-            verifyResult = ApkSignerUtil.verifyApk(inputFile)
+            verifyResult = if (inputFile.length() > 80L * 1024L * 1024L) {
+                fastSignatureCheck(inputFile)
+            } else {
+                ApkSignerUtil.verifyApk(inputFile)
+            }
 
             scanZipEntries(
                 apkFile = inputFile,
@@ -277,7 +281,7 @@ object ApkInspector {
                 for (entry in dexEntries) {
                     val tmpDex = File(scratch, entry.name)
                     zip.getInputStream(entry).use { input ->
-                        FileOutputStream(tmpDex).use { output -> input.copyTo(output, 16 * 1024) }
+                        FileOutputStream(tmpDex).use { output -> input.copyTo(output, 128 * 1024) }
                     }
                     val dex = DexFileFactory.loadDexFile(tmpDex, Opcodes.getDefault())
                     for (cls in dex.classes) {
@@ -354,5 +358,66 @@ object ApkInspector {
             }
         }
         onDexCount(localDex)
+    }
+
+    /**
+     * Ultra-fast (< 5 ms) signature scheme presence check for massive APKs (>80 MB) so
+     * pre-flight verification never stalls hashing gigabytes of assets. Full cryptographic
+     * verification still runs on the final signed APK at the end of PatchEngine.
+     */
+    private fun fastSignatureCheck(apkFile: File): ApkSignerUtil.VerificationResult {
+        val schemes = mutableListOf<String>()
+        runCatching {
+            ZipFile(apkFile).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val name = entries.nextElement().name.uppercase()
+                    if (name.startsWith("META-INF/") && !name.substringAfter("META-INF/").contains('/')) {
+                        if (name.endsWith(".RSA") || name.endsWith(".DSA") || name.endsWith(".EC")) {
+                            schemes.add("v1")
+                            break
+                        }
+                    }
+                }
+            }
+        }
+        val hasV2PlusBlock = runCatching {
+            java.io.RandomAccessFile(apkFile, "r").use { raf ->
+                val fileLen = raf.length()
+                if (fileLen < 64L) return@use false
+                val searchLen = fileLen.coerceAtMost(65_557L).toInt()
+                val tail = ByteArray(searchLen)
+                raf.seek(fileLen - searchLen)
+                raf.readFully(tail)
+                var eocdOffset = -1L
+                for (i in tail.size - 22 downTo 0) {
+                    if (tail[i] == 0x50.toByte() && tail[i + 1] == 0x4b.toByte() &&
+                        tail[i + 2] == 0x05.toByte() && tail[i + 3] == 0x06.toByte()
+                    ) {
+                        eocdOffset = (fileLen - searchLen) + i
+                        break
+                    }
+                }
+                if (eocdOffset < 32L) return@use false
+                val buf = java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                raf.seek(eocdOffset + 16L)
+                raf.readFully(buf.array())
+                val cdOffset = buf.getInt(0).toLong() and 0xFFFFFFFFL
+                if (cdOffset < 24L || cdOffset > fileLen) return@use false
+                val magic = ByteArray(16)
+                raf.seek(cdOffset - 16L)
+                raf.readFully(magic)
+                String(magic, Charsets.US_ASCII) == "APK Sig Block 42"
+            }
+        }.getOrDefault(false)
+        if (hasV2PlusBlock) {
+            schemes.add("v2/v3")
+        }
+        return ApkSignerUtil.VerificationResult(
+            isVerified = schemes.isNotEmpty(),
+            schemes = schemes,
+            v1Verified = "v1" in schemes,
+            v2Verified = hasV2PlusBlock
+        )
     }
 }

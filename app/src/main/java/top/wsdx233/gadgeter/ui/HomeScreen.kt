@@ -560,9 +560,12 @@ fun HomeScreen(
                         }.orEmpty()
                     val ext = displayName.substringAfterLast('.', "").lowercase()
                         .takeIf { it in setOf("apk", "apks", "xapk", "apkm") } ?: "apk"
+                    // Free previous huge target APK/bundle before copying the new one
+                    context.cacheDir.listFiles { f -> f.isFile && f.name.startsWith("selected_app.") }
+                        ?.forEach { it.delete() }
                     val target = File(context.cacheDir, "selected_app.$ext")
                     context.contentResolver.openInputStream(uri)?.use { input ->
-                        FileOutputStream(target).use { output -> input.copyTo(output) }
+                        FileOutputStream(target).use { output -> input.copyTo(output, 128 * 1024) }
                     }
                     val (icon, label) = ActiveTargetIconStore.extractFromApkFile(context, target.absolutePath)
                     val cloneBmp = ActiveTargetIconStore.loadCustomCloneIcon(context, clonePackageEnabled)

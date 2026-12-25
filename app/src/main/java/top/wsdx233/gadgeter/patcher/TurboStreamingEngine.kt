@@ -1,8 +1,10 @@
 package top.wsdx233.gadgeter.patcher
 
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.FilterOutputStream
+import java.io.OutputStream
 import java.util.Locale
 import java.util.zip.CRC32
 import java.util.zip.Deflater
@@ -69,7 +71,7 @@ object TurboStreamingEngine {
         val totalBytesWritten: Long
     )
 
-    private class CountingOutputStream(out: FileOutputStream) : FilterOutputStream(out) {
+    private class CountingOutputStream(out: OutputStream) : FilterOutputStream(out) {
         var bytesWritten: Long = 0L
             private set
 
@@ -476,7 +478,7 @@ object TurboStreamingEngine {
         var copiedCount = 0
         var replacedCount = 0
 
-        val countingOut = CountingOutputStream(FileOutputStream(outputApk))
+        val countingOut = CountingOutputStream(BufferedOutputStream(FileOutputStream(outputApk), STREAM_BUFFER_SIZE))
         ZipOutputStream(countingOut).use { zipOut ->
             zipOut.setLevel(Deflater.BEST_SPEED)
 

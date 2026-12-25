@@ -53,7 +53,8 @@ object DexPatcher {
             val dex = DexFileFactory.loadDexFile(dexFile, Opcodes.getDefault())
             val api = dex.opcodes.api
             apiLevels[dexFile] = api
-            val dexMethodCount = dex.classes.sumOf { it.methods.count() }
+            var matchedInThisDex = false
+            val dexMatches = mutableListOf<DexClassLocation>()
 
             for (cls in dex.classes) {
                 totalClasses++
@@ -66,14 +67,24 @@ object DexPatcher {
 
                     val hasClinit = cls.methods.any { it.name == "<clinit>" && it.parameterTypes.isEmpty() }
                     val className = cls.type.removePrefix("L").removeSuffix(";").replace('/', '.')
-                    located[cls.type] = DexClassLocation(
+                    val loc = DexClassLocation(
                         className = className,
                         descriptor = cls.type,
                         dexFile = dexFile,
                         apiLevel = api,
                         hasClinit = hasClinit,
-                        methodCount = dexMethodCount
+                        methodCount = 0
                     )
+                    located[cls.type] = loc
+                    dexMatches.add(loc)
+                    matchedInThisDex = true
+                }
+            }
+            // Only count methods for the DEX that actually holds a matched target class
+            if (matchedInThisDex) {
+                val methodCount = dex.classes.sumOf { it.methods.count() }
+                for (loc in dexMatches) {
+                    located[loc.descriptor] = loc.copy(methodCount = methodCount)
                 }
             }
             if (located.size == targetDescriptors.size) break

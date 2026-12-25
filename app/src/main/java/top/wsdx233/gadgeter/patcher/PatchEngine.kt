@@ -216,6 +216,13 @@ object PatchEngine {
 
         try {
             val staleRemoved = TurboStreamingEngine.cleanupStaleWorkDirs(context.cacheDir, workDir.name)
+            // Reclaim stale output APKs up front so huge multi-GB builds have maximum free disk space
+            val staleOutputDir = File(context.cacheDir, "output")
+            if (staleOutputDir.exists()) {
+                runCatching {
+                    staleOutputDir.listFiles()?.forEach { it.deleteRecursively() }
+                }
+            }
             if (staleRemoved > 0) {
                 diagListener.onLog("Cleaned $staleRemoved stale temp workspace(s).")
             }
@@ -355,10 +362,18 @@ object PatchEngine {
             }
             currentCoroutineContext().ensureActive()
 
-            // Step 2: Analyze AndroidManifest.xml (namespace-aware) & index DEX files
+            // Step 2: Analyze AndroidManifest.xml (zero-ARSC binary AXML first + ApkFile + OS fallback)
             listener.onStep(1, 0.28f)
             listener.onLog("Parsing AndroidManifest.xml...")
-            val manifestConfig = ApkUtils.findAppConfig(baseApkForManifest)
+            var manifestConfig = ApkUtils.findAppConfig(baseApkForManifest, manifestSnapshotFile.takeIf { it.exists() })
+            if (manifestConfig.candidateClasses.isEmpty()) {
+                listener.onLog("Retrying manifest scan via Android PackageManager...")
+                val pmFallback = ApkUtils.findAppConfigFromPackageManager(context, baseApkForManifest)
+                if (pmFallback != null && pmFallback.candidateClasses.isNotEmpty()) {
+                    manifestConfig = pmFallback
+                    listener.onLog("PackageManager fallback recovered ${pmFallback.candidateClasses.size} component(s).")
+                }
+            }
             capturedPackage = manifestConfig.packageName
             capturedLabel = manifestConfig.appLabel
             capturedVersion = manifestConfig.versionName
@@ -379,7 +394,7 @@ object PatchEngine {
             if (manifestConfig.launcherActivities.isNotEmpty()) {
                 listener.onLog("MAIN/LAUNCHER: ${manifestConfig.launcherActivities.joinToString(", ")}")
             } else if (!manifestConfig.mainActivityName.isNullOrBlank()) {
-                listener.onLog("Fallback Activity: ${manifestConfig.mainActivityName}")
+                listener.onLog("Fallback component: ${manifestConfig.mainActivityName}")
             }
 
             val orderedCandidates = buildList {
@@ -393,7 +408,8 @@ object PatchEngine {
             }
 
             if (orderedCandidates.isEmpty()) {
-                throw IllegalStateException("Could not find Application or MAIN/LAUNCHER Activity in AndroidManifest.xml.")
+                val errSuffix = manifestConfig.parseError?.let { " ($it)" }.orEmpty()
+                throw IllegalStateException("Could not find Application, Activity, or Provider in AndroidManifest.xml$errSuffix.")
             }
 
             val dexIndex = DexPatcher.indexCandidates(unzippedDir, orderedCandidates)

@@ -196,133 +196,173 @@ object ApkUtils {
     private const val CATEGORY_LEANBACK_LAUNCHER = "android.intent.category.LEANBACK_LAUNCHER"
     private const val CATEGORY_DEFAULT = "android.intent.category.DEFAULT"
 
-    fun findAppConfig(apkPath: File): AppConfig {
-        var packageName = ""
-        var appLabel = ""
-        var versionName = ""
-        var minSdkVersion = ""
-        var targetSdkVersion = ""
-        var applicationName: String? = null
+    /**
+     * Multi-tier AndroidManifest.xml analyzer:
+     * 1. Zero-ARSC pure-Kotlin [BinaryAxmlManifestReader] (works on 4 GB+ games and obfuscated/corrupt resources.arsc).
+     * 2. `net.dongliu.apk.parser.ApkFile` (wrapped in `catch (Throwable)` to survive OOM or parser bugs)
+     *    for label/metadata enrichment or fallback parsing.
+     */
+    fun findAppConfig(apkPath: File, extractedManifestFile: File? = null): AppConfig {
+        val primary = extractedManifestFile?.let { BinaryAxmlManifestReader.parseFromFile(it) }
+            ?: BinaryAxmlManifestReader.parseFromApk(apkPath)
+
+        var packageName = primary?.packageName.orEmpty()
+        var appLabel = primary?.appLabel.orEmpty()
+        var versionName = primary?.versionName.orEmpty()
+        var minSdkVersion = primary?.minSdkVersion.orEmpty()
+        var targetSdkVersion = primary?.targetSdkVersion.orEmpty()
+        var applicationName: String? = primary?.applicationName
         val enabledLaunchers = LinkedHashSet<String>()
         val disabledLaunchers = LinkedHashSet<String>()
         val secondaryLaunchers = LinkedHashSet<String>()
         val otherActivities = LinkedHashSet<String>()
         var parseError: String? = null
 
-        try {
-            val manifestXml: String
-            var metaPackage = ""
-            ApkFile(apkPath).use { apkFile ->
-                manifestXml = apkFile.manifestXml
-                runCatching {
-                    val meta = apkFile.apkMeta
-                    metaPackage = meta.packageName.orEmpty()
-                    appLabel = meta.label.orEmpty()
-                    versionName = meta.versionName.orEmpty()
-                    minSdkVersion = meta.minSdkVersion.orEmpty()
-                    targetSdkVersion = meta.targetSdkVersion.orEmpty()
+        val primaryHasCandidates = !primary?.candidateClasses.isNullOrEmpty()
+        val isHugeApk = apkPath.length() > 150L * 1024L * 1024L
+
+        // Skip heavy ApkFile ARSC parsing on huge APKs if our zero-ARSC binary reader already found candidates!
+        if (!primaryHasCandidates || !isHugeApk) {
+            try {
+                var manifestXml = ""
+                var metaPackage = ""
+                ApkFile(apkPath).use { apkFile ->
+                    if (!primaryHasCandidates) {
+                        manifestXml = apkFile.manifestXml
+                    }
+                    runCatching {
+                        val meta = apkFile.apkMeta
+                        metaPackage = meta.packageName.orEmpty()
+                        if (appLabel.isBlank()) appLabel = meta.label.orEmpty()
+                        if (versionName.isBlank()) versionName = meta.versionName.orEmpty()
+                        if (minSdkVersion.isBlank()) minSdkVersion = meta.minSdkVersion.orEmpty()
+                        if (targetSdkVersion.isBlank()) targetSdkVersion = meta.targetSdkVersion.orEmpty()
+                        if (packageName.isBlank()) packageName = metaPackage
+                    }
                 }
-            }
 
-            val factory = XmlPullParserFactory.newInstance().apply {
-                isNamespaceAware = true
-            }
-            val parser = factory.newPullParser()
-            parser.setInput(StringReader(manifestXml))
+                if (!primaryHasCandidates && manifestXml.isNotBlank()) {
+                    val factory = XmlPullParserFactory.newInstance().apply {
+                        isNamespaceAware = true
+                    }
+                    val parser = factory.newPullParser()
+                    parser.setInput(StringReader(manifestXml))
 
-            var currentComponent: String? = null
-            var currentComponentEnabled = true
-            var insideActivityTag = false
-            var inIntentFilter = false
-            var hasMainAction = false
-            var hasLauncherCategory = false
-            var hasLeanbackOrDefault = false
+                    var currentComponent: String? = null
+                    var currentComponentEnabled = true
+                    var insideActivityTag = false
+                    var inIntentFilter = false
+                    var hasMainAction = false
+                    var hasLauncherCategory = false
+                    var hasLeanbackOrDefault = false
 
-            var eventType = parser.eventType
-            while (eventType != XmlPullParser.END_DOCUMENT) {
-                when (eventType) {
-                    XmlPullParser.START_TAG -> {
-                        when (parser.name) {
-                            "manifest" -> {
-                                packageName = parser.getAttributeValue(null, "package")
-                                    ?.takeIf { it.isNotBlank() }
-                                    ?: metaPackage
-                            }
-                            "application" -> {
-                                applicationName = resolveClassName(
-                                    packageName,
-                                    parser.getAndroidAttr("name")
-                                )
-                            }
-                            "activity" -> {
-                                val resolved = resolveClassName(packageName, parser.getAndroidAttr("name"))
-                                val enabled = parser.getAndroidBoolAttr("enabled", defaultValue = true)
-                                currentComponent = resolved
-                                currentComponentEnabled = enabled
-                                insideActivityTag = true
-                                if (enabled && !resolved.isNullOrBlank()) {
-                                    otherActivities.add(resolved)
+                    var eventType = parser.eventType
+                    while (eventType != XmlPullParser.END_DOCUMENT) {
+                        when (eventType) {
+                            XmlPullParser.START_TAG -> {
+                                when (parser.name) {
+                                    "manifest" -> {
+                                        packageName = parser.getAttributeValue(null, "package")
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?: metaPackage.ifBlank { packageName }
+                                    }
+                                    "application" -> {
+                                        applicationName = resolveClassName(
+                                            packageName,
+                                            parser.getAndroidAttr("name")
+                                        ) ?: applicationName
+                                    }
+                                    "activity" -> {
+                                        val resolved = resolveClassName(packageName, parser.getAndroidAttr("name"))
+                                        val enabled = parser.getAndroidBoolAttr("enabled", defaultValue = true)
+                                        currentComponent = resolved
+                                        currentComponentEnabled = enabled
+                                        insideActivityTag = true
+                                        if (enabled && !resolved.isNullOrBlank()) {
+                                            otherActivities.add(resolved)
+                                        }
+                                    }
+                                    "activity-alias" -> {
+                                        val target = resolveClassName(packageName, parser.getAndroidAttr("targetActivity"))
+                                        val aliasName = resolveClassName(packageName, parser.getAndroidAttr("name"))
+                                        val enabled = parser.getAndroidBoolAttr("enabled", defaultValue = true)
+                                        currentComponent = target ?: aliasName
+                                        currentComponentEnabled = enabled
+                                        insideActivityTag = true
+                                    }
+                                    "provider", "service", "receiver" -> {
+                                        val resolved = resolveClassName(packageName, parser.getAndroidAttr("name"))
+                                        val enabled = parser.getAndroidBoolAttr("enabled", defaultValue = true)
+                                        if (enabled && !resolved.isNullOrBlank()) {
+                                            otherActivities.add(resolved)
+                                        }
+                                    }
+                                    "intent-filter" -> {
+                                        if (insideActivityTag) {
+                                            inIntentFilter = true
+                                            hasMainAction = false
+                                            hasLauncherCategory = false
+                                            hasLeanbackOrDefault = false
+                                        }
+                                    }
+                                    "action" -> {
+                                        if (inIntentFilter && parser.getAndroidAttr("name") == ACTION_MAIN) {
+                                            hasMainAction = true
+                                        }
+                                    }
+                                    "category" -> {
+                                        if (inIntentFilter) {
+                                            when (parser.getAndroidAttr("name")) {
+                                                CATEGORY_LAUNCHER -> hasLauncherCategory = true
+                                                CATEGORY_LEANBACK_LAUNCHER, CATEGORY_DEFAULT -> hasLeanbackOrDefault = true
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                            "activity-alias" -> {
-                                val target = resolveClassName(packageName, parser.getAndroidAttr("targetActivity"))
-                                val aliasName = resolveClassName(packageName, parser.getAndroidAttr("name"))
-                                val enabled = parser.getAndroidBoolAttr("enabled", defaultValue = true)
-                                currentComponent = target ?: aliasName
-                                currentComponentEnabled = enabled
-                                insideActivityTag = true
-                            }
-                            "intent-filter" -> {
-                                if (insideActivityTag) {
-                                    inIntentFilter = true
-                                    hasMainAction = false
-                                    hasLauncherCategory = false
-                                    hasLeanbackOrDefault = false
-                                }
-                            }
-                            "action" -> {
-                                if (inIntentFilter && parser.getAndroidAttr("name") == ACTION_MAIN) {
-                                    hasMainAction = true
-                                }
-                            }
-                            "category" -> {
-                                if (inIntentFilter) {
-                                    when (parser.getAndroidAttr("name")) {
-                                        CATEGORY_LAUNCHER -> hasLauncherCategory = true
-                                        CATEGORY_LEANBACK_LAUNCHER, CATEGORY_DEFAULT -> hasLeanbackOrDefault = true
+                            XmlPullParser.END_TAG -> {
+                                when (parser.name) {
+                                    "intent-filter" -> {
+                                        if (inIntentFilter && hasMainAction && !currentComponent.isNullOrBlank()) {
+                                            when {
+                                                hasLauncherCategory && currentComponentEnabled -> enabledLaunchers.add(currentComponent)
+                                                hasLauncherCategory -> disabledLaunchers.add(currentComponent)
+                                                hasLeanbackOrDefault && currentComponentEnabled -> secondaryLaunchers.add(currentComponent)
+                                            }
+                                        }
+                                        inIntentFilter = false
+                                        hasMainAction = false
+                                        hasLauncherCategory = false
+                                        hasLeanbackOrDefault = false
+                                    }
+                                    "activity", "activity-alias" -> {
+                                        currentComponent = null
+                                        currentComponentEnabled = true
+                                        insideActivityTag = false
+                                        inIntentFilter = false
                                     }
                                 }
                             }
                         }
-                    }
-                    XmlPullParser.END_TAG -> {
-                        when (parser.name) {
-                            "intent-filter" -> {
-                                if (inIntentFilter && hasMainAction && !currentComponent.isNullOrBlank()) {
-                                    when {
-                                        hasLauncherCategory && currentComponentEnabled -> enabledLaunchers.add(currentComponent)
-                                        hasLauncherCategory -> disabledLaunchers.add(currentComponent)
-                                        hasLeanbackOrDefault && currentComponentEnabled -> secondaryLaunchers.add(currentComponent)
-                                    }
-                                }
-                                inIntentFilter = false
-                                hasMainAction = false
-                                hasLauncherCategory = false
-                                hasLeanbackOrDefault = false
-                            }
-                            "activity", "activity-alias" -> {
-                                currentComponent = null
-                                currentComponentEnabled = true
-                                insideActivityTag = false
-                                inIntentFilter = false
-                            }
-                        }
+                        eventType = parser.next()
                     }
                 }
-                eventType = parser.next()
+            } catch (t: Throwable) {
+                // Survive OutOfMemoryError / malformed resources.arsc gracefully when primary AXML already worked
+                if (!primaryHasCandidates) {
+                    parseError = t.message ?: t.javaClass.simpleName
+                }
             }
-        } catch (e: Exception) {
-            parseError = e.message ?: e.javaClass.simpleName
+        }
+
+        if (primaryHasCandidates && primary != null) {
+            return primary.copy(
+                packageName = primary.packageName.ifBlank { packageName },
+                appLabel = appLabel.ifBlank { primary.appLabel },
+                versionName = primary.versionName.ifBlank { versionName },
+                minSdkVersion = primary.minSdkVersion.ifBlank { minSdkVersion },
+                targetSdkVersion = primary.targetSdkVersion.ifBlank { targetSdkVersion }
+            )
         }
 
         val allLaunchers = (enabledLaunchers + secondaryLaunchers + disabledLaunchers).toList()
@@ -350,6 +390,59 @@ object ApkUtils {
             minSdkVersion = minSdkVersion,
             targetSdkVersion = targetSdkVersion
         )
+    }
+
+    /**
+     * Last-resort Android PackageManager archive query when both AXML and ApkFile fail to find entry points.
+     */
+    fun findAppConfigFromPackageManager(context: android.content.Context, apkFile: File): AppConfig? {
+        return runCatching {
+            val pm = context.packageManager
+            val flags = android.content.pm.PackageManager.GET_ACTIVITIES or
+                android.content.pm.PackageManager.GET_PROVIDERS or
+                android.content.pm.PackageManager.GET_SERVICES or
+                android.content.pm.PackageManager.GET_RECEIVERS
+            val info = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(apkFile.absolutePath, android.content.pm.PackageManager.PackageInfoFlags.of(flags.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            } ?: return null
+
+            val appInfo = info.applicationInfo?.apply {
+                sourceDir = apkFile.absolutePath
+                publicSourceDir = apkFile.absolutePath
+            }
+            val pkg = info.packageName.orEmpty()
+            val label = runCatching { appInfo?.let { pm.getApplicationLabel(it)?.toString() } }.getOrNull().orEmpty()
+            val appClass = appInfo?.className?.takeIf { it.isNotBlank() }
+
+            val candidates = LinkedHashSet<String>()
+            if (!appClass.isNullOrBlank() && !isFrameworkClass(appClass)) candidates.add(appClass)
+            val activities = info.activities?.mapNotNull { it.name?.takeIf(String::isNotBlank) }.orEmpty()
+            val providers = info.providers?.mapNotNull { it.name?.takeIf(String::isNotBlank) }.orEmpty()
+            val services = info.services?.mapNotNull { it.name?.takeIf(String::isNotBlank) }.orEmpty()
+            val receivers = info.receivers?.mapNotNull { it.name?.takeIf(String::isNotBlank) }.orEmpty()
+            candidates.addAll(activities)
+            candidates.addAll(providers)
+            candidates.addAll(services)
+            candidates.addAll(receivers)
+            if (!appClass.isNullOrBlank()) candidates.add(appClass)
+
+            AppConfig(
+                applicationName = appClass,
+                mainActivityName = activities.firstOrNull() ?: providers.firstOrNull() ?: services.firstOrNull(),
+                packageName = pkg,
+                launcherActivities = activities.take(1),
+                candidateClasses = candidates.toList(),
+                appLabel = label,
+                versionName = info.versionName.orEmpty(),
+                minSdkVersion = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                    appInfo?.minSdkVersion?.toString().orEmpty()
+                } else "",
+                targetSdkVersion = appInfo?.targetSdkVersion?.toString().orEmpty()
+            )
+        }.getOrNull()
     }
 
     private fun isFrameworkClass(className: String): Boolean {
