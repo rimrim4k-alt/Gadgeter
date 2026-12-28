@@ -7,6 +7,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import top.wsdx233.gadgeter.gadget.GadgetDownloader
+import top.wsdx233.gadgeter.util.BuildTelemetry
 import top.wsdx233.gadgeter.util.PatchDiagnosticsStore
 import top.wsdx233.gadgeter.util.PatchStorage
 import java.io.File
@@ -215,6 +216,7 @@ object PatchEngine {
         var turboSplitApks: List<File> = emptyList()
 
         try {
+            BuildTelemetry.beginSession("PREPARE")
             val staleRemoved = TurboStreamingEngine.cleanupStaleWorkDirs(context.cacheDir, workDir.name)
             // Reclaim stale output APKs up front so huge multi-GB builds have maximum free disk space
             val staleOutputDir = File(context.cacheDir, "output")
@@ -412,11 +414,13 @@ object PatchEngine {
                 throw IllegalStateException("Could not find Application, Activity, or Provider in AndroidManifest.xml$errSuffix.")
             }
 
-            val dexIndex = DexPatcher.indexCandidates(unzippedDir, orderedCandidates)
+            val dexIndex = DexPatcher.indexCandidatesParallel(unzippedDir, orderedCandidates)
             if (dexIndex.orderedDexFiles.isEmpty()) {
                 throw IllegalStateException("No DEX files found in APK!")
             }
-            listener.onLog("Indexed ${dexIndex.orderedDexFiles.size} DEX file(s), ${dexIndex.totalClassCount} classes, ${dexIndex.matchedCandidates.size} concrete candidate(s).")
+            BuildTelemetry.update(engineTag = "PARALLEL DEX", progress = 0.35f, entriesTotal = dexIndex.totalClassCount)
+            val scanMode = if (dexIndex.scannedInParallel) "parallel" else "direct"
+            listener.onLog("Indexed ${dexIndex.orderedDexFiles.size} DEX file(s), ${dexIndex.totalClassCount} classes, ${dexIndex.matchedCandidates.size} concrete candidate(s) [$scanMode ${dexIndex.elapsedMs}ms].")
             if (dexIndex.matchedCandidates.isEmpty()) {
                 throw IllegalStateException("No concrete target class from AndroidManifest.xml was found in any DEX file (app might be heavily packed).")
             }
@@ -859,7 +863,7 @@ object PatchEngine {
             listener.onStep(4, 0.8f)
             val repackedZip = File(workDir, "repacked.apk")
             if (turboModeUsed) {
-                diagListener.onLog("Turbo streaming repack (128KB buffer, 4B/16KB alignment)...")
+                diagListener.onLog("Turbo Max repack (256KB raw passthrough, 4B/16KB alignment)...")
                 val deletedOverlays = request.payloadLabConfig?.overlays
                     ?.filter { it.action == PayloadLabEngine.OverlayAction.DELETE }
                     ?.map { it.targetPath }
@@ -876,9 +880,23 @@ object PatchEngine {
                     diagListener.onLog(msg)
                     diagListener.onStep(4, 0.8f + fraction * 0.1f)
                 }
+                val modeTag = if (repackStats.usedRawPassthrough) "RAW-MAX" else "STREAM"
+                BuildTelemetry.update(
+                    engineTag = modeTag,
+                    progress = 0.9f,
+                    throughputMbPerSec = repackStats.throughputMbPerSec,
+                    entriesProcessed = repackStats.copiedFromSourceCount + repackStats.replacedOrAddedCount,
+                    entriesTotal = repackStats.copiedFromSourceCount + repackStats.replacedOrAddedCount
+                )
+                val rateLabel = if (repackStats.throughputMbPerSec > 0.0) {
+                    String.format(java.util.Locale.US, "%.1f MB/s", repackStats.throughputMbPerSec)
+                } else ""
+                val savedLabel = if (repackStats.rawBytesSavedFromRecompress > 0L) {
+                    ", ${TurboStreamingEngine.formatBytes(repackStats.rawBytesSavedFromRecompress)} zero-recompress"
+                } else ""
                 diagListener.onLog(
-                    "Streamed ${repackStats.copiedFromSourceCount} untouched + ${repackStats.replacedOrAddedCount} patched " +
-                        "(stripped ${repackStats.deletedOrStrippedCount})"
+                    "[$modeTag ${repackStats.elapsedMs}ms $rateLabel] ${repackStats.copiedFromSourceCount} untouched + " +
+                        "${repackStats.replacedOrAddedCount} patched (stripped ${repackStats.deletedOrStrippedCount}$savedLabel)"
                 )
             } else {
                 diagListener.onLog("Repacking APK with 16KB native lib alignment...")
@@ -967,6 +985,7 @@ object PatchEngine {
                 )
             )
 
+            BuildTelemetry.finish("DONE")
             listener.onStep(6, 1.0f)
             val report = PatchReport(
                 outputApk = finalApk,
@@ -989,9 +1008,11 @@ object PatchEngine {
             PatchStorage.recordReport(context, report)
             report
         } catch (ce: CancellationException) {
+            BuildTelemetry.finish("CANCELLED")
             diagListener.onLog("Operation cancelled by user.")
             throw ce
         } catch (e: Exception) {
+            BuildTelemetry.finish("FAILED")
             capturedLogs.add("ERROR: ${e.message ?: e.javaClass.simpleName}")
             val manifestFile = File(unzippedDir, "AndroidManifest.xml")
             if (afterManifestBytes == null && manifestFile.exists() && manifestFile.isFile) {

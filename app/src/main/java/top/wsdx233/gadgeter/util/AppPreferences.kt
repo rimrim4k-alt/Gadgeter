@@ -31,6 +31,7 @@ object AppPreferences {
     private const val KEY_LANGUAGE = "app_language"
     private const val KEY_ONBOARDING_SEEN = "onboarding_seen"
     private const val KEY_DISMISSED_UPDATE_TAG = "dismissed_update_tag"
+    private const val KEY_DEV_INSPECTOR = "dev_inspector_enabled"
 
     val supportedLanguages: List<LanguageOption> = listOf(
         LanguageOption("system", "System Default", "Device language", "GLOBAL"),
@@ -57,6 +58,9 @@ object AppPreferences {
     private val _onboardingSeen = MutableStateFlow(false)
     val onboardingSeen: StateFlow<Boolean> = _onboardingSeen.asStateFlow()
 
+    private val _devInspectorEnabled = MutableStateFlow(false)
+    val devInspectorEnabled: StateFlow<Boolean> = _devInspectorEnabled.asStateFlow()
+
     private var initialized = false
 
     fun init(context: Context) {
@@ -65,6 +69,7 @@ object AppPreferences {
         _themeMode.value = ThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.key))
         _languageCode.value = prefs.getString(KEY_LANGUAGE, "system") ?: "system"
         _onboardingSeen.value = prefs.getBoolean(KEY_ONBOARDING_SEEN, false)
+        _devInspectorEnabled.value = prefs.getBoolean(KEY_DEV_INSPECTOR, false)
         initialized = true
     }
 
@@ -84,6 +89,14 @@ object AppPreferences {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_DISMISSED_UPDATE_TAG, tag)
+            .apply()
+    }
+
+    fun setDevInspectorEnabled(context: Context, enabled: Boolean) {
+        _devInspectorEnabled.value = enabled
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_DEV_INSPECTOR, enabled)
             .apply()
     }
 

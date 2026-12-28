@@ -1,5 +1,8 @@
 package top.wsdx233.gadgeter.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,9 +57,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
 import top.wsdx233.gadgeter.R
 import top.wsdx233.gadgeter.patcher.ApkInspector
+import java.io.File
+import java.io.FileOutputStream
 import top.wsdx233.gadgeter.ui.components.GroupedCard
 import top.wsdx233.gadgeter.ui.components.GroupedDivider
 import top.wsdx233.gadgeter.ui.components.SelectionCheckIndicator
@@ -73,9 +82,11 @@ fun ApkInspectorBottomSheet(
     report: ApkInspector.InspectionReport?,
     isLoading: Boolean,
     onStartPatching: (preferredClass: String?, preferredHook: String, safeWrapper: Boolean) -> Unit,
+    onQueueXRayDeletes: ((List<String>) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedClass by remember(report) { mutableStateOf<String?>(null) } // null = Auto
     var selectedHook by remember(report) { mutableStateOf("auto") }
     var safeWrapper by remember(report) { mutableStateOf(false) }
@@ -84,6 +95,26 @@ fun ApkInspectorBottomSheet(
     var dexResults by remember(report) { mutableStateOf<List<String>>(emptyList()) }
     var dexScanning by remember(report) { mutableStateOf(false) }
     var dexError by remember(report) { mutableStateOf<String?>(null) }
+    var showElfAnalyzer by remember(report) { mutableStateOf(false) }
+    var showXRaySheet by remember(report) { mutableStateOf(false) }
+    var showRadarSheet by remember(report) { mutableStateOf(false) }
+    var diffCompareFile by remember(report) { mutableStateOf<File?>(null) }
+
+    val diffPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val dest = File(context.cacheDir, "diff_compare_target.apk")
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(dest).use { output -> input.copyTo(output, 128 * 1024) }
+                    }
+                    diffCompareFile = dest
+                }
+            }
+        }
+    }
 
     LaunchedEffect(report, browseDexMode, dexQuery) {
         if (report == null || !browseDexMode || report.isBundleArchive) return@LaunchedEffect
@@ -257,6 +288,36 @@ fun ApkInspectorBottomSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+
+                        if (!report.isBundleArchive) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                InspectorToolPill(
+                                    label = stringResource(R.string.elf_analyzer_button),
+                                    testTag = "inspector_open_elf_analyzer_button",
+                                    onClick = { showElfAnalyzer = true }
+                                )
+                                InspectorToolPill(
+                                    label = stringResource(R.string.xray_button),
+                                    testTag = "inspector_open_xray_button",
+                                    onClick = { showXRaySheet = true }
+                                )
+                                InspectorToolPill(
+                                    label = stringResource(R.string.radar_button),
+                                    testTag = "inspector_open_radar_button",
+                                    onClick = { showRadarSheet = true }
+                                )
+                                InspectorToolPill(
+                                    label = stringResource(R.string.diff_button),
+                                    testTag = "inspector_open_diff_button",
+                                    onClick = { diffPickerLauncher.launch(arrayOf("application/vnd.android.package-archive", "*/*")) }
+                                )
+                            }
                         }
 
                         if (report.detectedFrameworks.isNotEmpty()) {
@@ -635,6 +696,69 @@ fun ApkInspectorBottomSheet(
                     }
                 }
             }
+        }
+    }
+
+    if (showElfAnalyzer && report != null && !report.isBundleArchive) {
+        ElfAnalyzerSheet(
+            apkFile = report.file,
+            onDismiss = { showElfAnalyzer = false }
+        )
+    }
+
+    if (showXRaySheet && report != null && !report.isBundleArchive) {
+        ApkXRaySheet(
+            apkFile = report.file,
+            onQueueDeletes = onQueueXRayDeletes,
+            onDismiss = { showXRaySheet = false }
+        )
+    }
+
+    if (showRadarSheet && report != null && !report.isBundleArchive) {
+        ManifestRadarSheet(
+            apkFile = report.file,
+            onSelectTargetClass = { cls -> selectedClass = cls },
+            onDismiss = { showRadarSheet = false }
+        )
+    }
+
+    val compareFile = diffCompareFile
+    if (compareFile != null && report != null) {
+        ApkDiffSheet(
+            baseApk = report.file,
+            targetApk = compareFile,
+            onDismiss = { diffCompareFile = null }
+        )
+    }
+}
+
+@Composable
+private fun InspectorToolPill(
+    label: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag(testTag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
         }
     }
 }

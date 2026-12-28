@@ -82,6 +82,7 @@ import top.wsdx233.gadgeter.ui.ProcessingScreen
 import top.wsdx233.gadgeter.ui.ResultScreen
 import top.wsdx233.gadgeter.ui.SettingsScreen
 import top.wsdx233.gadgeter.ui.components.AppUpdateDialog
+import top.wsdx233.gadgeter.ui.components.DevInspectorOverlay
 import top.wsdx233.gadgeter.ui.components.GadgeterMotion
 import top.wsdx233.gadgeter.util.AppPreferences
 import top.wsdx233.gadgeter.util.AppUpdater
@@ -145,6 +146,7 @@ fun AppNavigation(
     val isProcessing = currentRoute?.startsWith("processing") == true
 
     val updateState by AppUpdater.state.collectAsStateWithLifecycle()
+    val devInspectorEnabled by AppPreferences.devInspectorEnabled.collectAsStateWithLifecycle()
     var installPermissionHint by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -290,6 +292,12 @@ fun AppNavigation(
                     )
                 }
             }
+        }
+
+        if (devInspectorEnabled) {
+            DevInspectorOverlay(
+                modifier = Modifier.align(Alignment.TopEnd)
+            )
         }
     }
 }

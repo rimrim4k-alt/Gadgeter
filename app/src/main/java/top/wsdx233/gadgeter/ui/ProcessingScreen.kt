@@ -98,12 +98,15 @@ import top.wsdx233.gadgeter.patcher.PatchEngine
 import top.wsdx233.gadgeter.util.PatchDiagnosticsStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.wsdx233.gadgeter.ui.components.GroupedCard
+import top.wsdx233.gadgeter.ui.components.LiveTelemetryHud
 import top.wsdx233.gadgeter.ui.components.OrbitalAppBuildHero
 import top.wsdx233.gadgeter.ui.components.PulseStatusDot
 import top.wsdx233.gadgeter.ui.components.SectionHeader
 import top.wsdx233.gadgeter.ui.components.StaggeredReveal
 import top.wsdx233.gadgeter.ui.components.pressScale
 import top.wsdx233.gadgeter.util.ActiveTargetIconStore
+import top.wsdx233.gadgeter.util.BuildBundleExporter
+import top.wsdx233.gadgeter.util.BuildTelemetry
 import top.wsdx233.gadgeter.ui.theme.ConsoleBackground
 import top.wsdx233.gadgeter.ui.theme.ConsoleError
 import top.wsdx233.gadgeter.ui.theme.ConsolePrompt
@@ -131,6 +134,7 @@ fun ProcessingScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var turboBannerText by remember { mutableStateOf<String?>(null) }
     val targetSnap by ActiveTargetIconStore.snapshot.collectAsStateWithLifecycle()
+    val telemetrySnap by BuildTelemetry.state.collectAsStateWithLifecycle()
     var retryTrigger by remember { mutableIntStateOf(0) }
     var showDiffSheet by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -217,6 +221,16 @@ fun ProcessingScreen(
                     externalListener = object : PatchEngine.Listener {
                         override fun onStep(stepIndex: Int, progress: Float, taskLabel: String?) {
                             val clamped = progress.coerceIn(0f, 1f)
+                            val tag = when (stepIndex) {
+                                0 -> "EXTRACT"
+                                1 -> "ANALYZE"
+                                2 -> "DEX PATCH"
+                                3 -> "GADGET"
+                                4 -> "TURBO MAX"
+                                5 -> "SIGN v1/2/3"
+                                else -> "DONE"
+                            }
+                            BuildTelemetry.update(engineTag = tag, progress = clamped)
                             coroutineScope.launch(Dispatchers.Main) {
                                 currentStepIndex = stepIndex
                                 currentTask = taskLabel ?: stepTasks.getOrElse(stepIndex) { compTask }
@@ -226,7 +240,9 @@ fun ProcessingScreen(
 
                         override fun onLog(message: String) {
                             if (message.contains("saved on disk", ignoreCase = true) ||
-                                message.startsWith("Streamed ")
+                                message.startsWith("Streamed ") ||
+                                message.startsWith("[RAW-MAX") ||
+                                message.startsWith("[STREAM")
                             ) {
                                 coroutineScope.launch(Dispatchers.Main) {
                                     turboBannerText = message
@@ -407,16 +423,39 @@ fun ProcessingScreen(
                                     )
                                 }
                             }
-                            if (PatchDiagnosticsStore.getLatest() != null) {
-                                Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            val errorBundleTitle = stringResource(R.string.bundle_share_title)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (PatchDiagnosticsStore.getLatest() != null) {
+                                    TextButton(
+                                        onClick = { showDiffSheet = true },
+                                        modifier = Modifier.testTag("error_diagnostics_button")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.diagnostics_and_diff),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                                 TextButton(
-                                    onClick = { showDiffSheet = true },
-                                    modifier = Modifier.testTag("error_diagnostics_button")
+                                    onClick = {
+                                        BuildBundleExporter.shareBundle(
+                                            context = context,
+                                            chooserTitle = errorBundleTitle,
+                                            errorMessage = errorMessage,
+                                            logs = logs
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("error_share_bundle_button")
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.diagnostics_and_diff),
+                                        text = stringResource(R.string.bundle_export_btn),
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
@@ -556,6 +595,18 @@ fun ProcessingScreen(
                             }
                         }
                     }
+                }
+
+                // Live Telemetry HUD
+                AnimatedVisibility(
+                    visible = errorMessage == null && (telemetrySnap.active || telemetrySnap.elapsedMs > 0L),
+                    enter = fadeIn(tween(240)) + expandVertically(),
+                    exit = fadeOut(tween(160)) + shrinkVertically()
+                ) {
+                    LiveTelemetryHud(
+                        snapshot = telemetrySnap,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
                 }
 
                 // Console output card

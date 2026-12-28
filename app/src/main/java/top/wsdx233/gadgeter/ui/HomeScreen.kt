@@ -79,6 +79,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -143,6 +144,10 @@ import top.wsdx233.gadgeter.util.AppExtractor
 import top.wsdx233.gadgeter.util.AppInfo
 import top.wsdx233.gadgeter.util.PatchProfile
 import top.wsdx233.gadgeter.util.PatchStorage
+import top.wsdx233.gadgeter.ui.components.PulseStatusDot
+import top.wsdx233.gadgeter.ui.theme.EmeraldSuccess
+import top.wsdx233.gadgeter.util.QuickRecipesStore
+import top.wsdx233.gadgeter.util.ShizukuBridge
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -310,6 +315,16 @@ fun HomeScreen(
     }
     var showManifestSurgeonSheet by remember { mutableStateOf(false) }
     var showRecipeBatchSheet by remember { mutableStateOf(false) }
+    var showQuickRecipesSheet by remember { mutableStateOf(false) }
+    var showWorkshopLabSheet by remember { mutableStateOf(false) }
+    var showWorkshopShizukuSheet by remember { mutableStateOf(false) }
+    var workshopShizukuStatus by remember { mutableStateOf(ShizukuBridge.detectStatus(context)) }
+    LaunchedEffect(homeStage) {
+        if (homeStage == HomeStage.WORKSHOP) {
+            workshopShizukuStatus = ShizukuBridge.detectStatus(context)
+        }
+    }
+    var quickRecipes by remember { mutableStateOf(QuickRecipesStore.loadAll(context)) }
     var showRuntimeCompanionSheet by remember { mutableStateOf(false) }
     val cachedScriptFile = remember { File(context.cacheDir, "gadget_script.js") }
     var attachedScriptName by remember {
@@ -685,6 +700,47 @@ fun HomeScreen(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
                 actions = {
+                    if (homeStage == HomeStage.WORKSHOP) {
+                        IconButton(
+                            onClick = { showWorkshopLabSheet = true },
+                            modifier = Modifier.testTag("open_workshop_lab_button")
+                        ) {
+                            Text(
+                                text = "JS",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                workshopShizukuStatus = ShizukuBridge.detectStatus(context)
+                                showWorkshopShizukuSheet = true
+                            },
+                            modifier = Modifier.testTag("open_workshop_shizuku_button")
+                        ) {
+                            PulseStatusDot(
+                                active = workshopShizukuStatus == ShizukuBridge.Status.READY,
+                                color = when (workshopShizukuStatus) {
+                                    ShizukuBridge.Status.READY -> EmeraldSuccess
+                                    ShizukuBridge.Status.NOT_INSTALLED -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    else -> AmberWarning
+                                }
+                            )
+                        }
+                        TextButton(
+                            onClick = { showQuickRecipesSheet = true },
+                            modifier = Modifier.testTag("open_quick_recipes_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.recipes_short),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = {
                             coroutineScope.launch {
@@ -2407,7 +2463,100 @@ fun HomeScreen(
                 File(context.cacheDir, "gadget_safe_wrapper.txt").writeText(safeWrapper.toString())
                 writeConfigAndStart(targetPath)
             },
+            onQueueXRayDeletes = { paths ->
+                val newEntries = paths.mapNotNull { raw ->
+                    val norm = PayloadLabEngine.normalizeOverlayPath(raw) ?: return@mapNotNull null
+                    if (payloadLabConfig.overlays.any { it.targetPath == norm && it.action == PayloadLabEngine.OverlayAction.DELETE }) {
+                        null
+                    } else {
+                        PayloadLabEngine.OverlayEntry(
+                            id = java.util.UUID.randomUUID().toString(),
+                            targetPath = norm,
+                            storedPath = "",
+                            action = PayloadLabEngine.OverlayAction.DELETE
+                        )
+                    }
+                }
+                if (newEntries.isNotEmpty()) {
+                    val updated = payloadLabConfig.copy(overlays = payloadLabConfig.overlays + newEntries)
+                    payloadLabConfig = updated
+                    PayloadLabEngine.saveConfig(payloadLabConfigFile, updated)
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Queued ${newEntries.size} file(s) for removal")
+                    }
+                }
+            },
             onDismiss = { showInspectorSheet = false }
+        )
+    }
+
+    if (showQuickRecipesSheet) {
+        QuickRecipesSheet(
+            recipes = quickRecipes,
+            onSaveCurrent = { name ->
+                val recipe = QuickRecipesStore.QuickRecipe(
+                    name = name,
+                    sourceType = selectedTab,
+                    soName = customSoName.ifBlank { "libfrida-gadget.so" },
+                    fridaVersion = fridaVersion,
+                    archMode = archMode,
+                    selectedArchs = selectedArchitectures.toList(),
+                    forceExtractNativeLibs = forceExtractNativeLibs,
+                    enableDebuggable = enableDebuggable,
+                    trustUserCerts = trustUserCerts,
+                    autoSslUnpin = autoSslUnpin,
+                    cloneEnabled = clonePackageEnabled,
+                    cloneSuffix = clonePackageSuffix,
+                    cloneLabel = cloneAppLabel,
+                    cloneStripSharedUid = cloneStripSharedUid,
+                    cloneIsolateTask = cloneIsolateTask
+                )
+                quickRecipes = QuickRecipesStore.save(context, recipe)
+            },
+            onApplyRecipe = { recipe ->
+                selectedTab = recipe.sourceType
+                customSoName = recipe.soName
+                fridaVersion = recipe.fridaVersion
+                archMode = recipe.archMode
+                selectedArchitectures.clear()
+                selectedArchitectures.addAll(recipe.selectedArchs)
+                forceExtractNativeLibs = recipe.forceExtractNativeLibs
+                enableDebuggable = recipe.enableDebuggable
+                trustUserCerts = recipe.trustUserCerts
+                autoSslUnpin = recipe.autoSslUnpin
+                clonePackageEnabled = recipe.cloneEnabled
+                clonePackageSuffix = recipe.cloneSuffix
+                cloneAppLabel = recipe.cloneLabel
+                cloneStripSharedUid = recipe.cloneStripSharedUid
+                cloneIsolateTask = recipe.cloneIsolateTask
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(configLoadedMsg)
+                }
+            },
+            onDeleteRecipe = { id ->
+                quickRecipes = QuickRecipesStore.delete(context, id)
+            },
+            onDismiss = { showQuickRecipesSheet = false }
+        )
+    }
+
+    if (showWorkshopLabSheet) {
+        ScriptProxyLabSheet(
+            onDismiss = { showWorkshopLabSheet = false },
+            onScriptAttached = { fileName ->
+                attachedScriptName = fileName
+                attachedScriptSizeBytes = cachedScriptFile.takeIf { it.exists() }?.length() ?: 0L
+            }
+        )
+    }
+
+    if (showWorkshopShizukuSheet) {
+        ShizukuControlSheet(
+            initialPackageName = inspectionReport?.packageName.orEmpty(),
+            onDismiss = {
+                showWorkshopShizukuSheet = false
+                workshopShizukuStatus = ShizukuBridge.detectStatus(context)
+            }
         )
     }
 

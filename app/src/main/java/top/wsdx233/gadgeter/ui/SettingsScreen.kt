@@ -45,6 +45,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -76,10 +78,13 @@ import top.wsdx233.gadgeter.ui.components.PulseStatusDot
 import top.wsdx233.gadgeter.ui.components.SectionHeader
 import top.wsdx233.gadgeter.ui.components.SelectionCheckIndicator
 import top.wsdx233.gadgeter.ui.components.StaggeredReveal
+import top.wsdx233.gadgeter.ui.theme.AmberWarning
 import top.wsdx233.gadgeter.ui.theme.EmeraldSuccess
+import top.wsdx233.gadgeter.ui.theme.JetBrainsMonoFontFamily
 import top.wsdx233.gadgeter.util.AppPreferences
 import top.wsdx233.gadgeter.util.AppUpdater
 import top.wsdx233.gadgeter.util.CacheCleaner
+import top.wsdx233.gadgeter.util.ShizukuBridge
 import top.wsdx233.gadgeter.util.ThemeMode
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,14 +102,21 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val themeMode by AppPreferences.themeMode.collectAsStateWithLifecycle()
+    val devInspectorEnabled by AppPreferences.devInspectorEnabled.collectAsStateWithLifecycle()
     val currentLanguageCode by AppPreferences.languageCode.collectAsStateWithLifecycle()
     val currentLanguage = remember(currentLanguageCode) {
         AppPreferences.findLanguage(currentLanguageCode)
     }
 
     var isThemeExpanded by remember { mutableStateOf(false) }
+    var showShizukuSheet by remember { mutableStateOf(false) }
+    var showLabSheet by remember { mutableStateOf(false) }
+    var shizukuStatus by remember { mutableStateOf(ShizukuBridge.detectStatus(context)) }
     var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
+    LaunchedEffect(Unit) {
+        entered = true
+        shizukuStatus = ShizukuBridge.detectStatus(context)
+    }
 
     val chevronRotation by animateFloatAsState(
         targetValue = if (isThemeExpanded) 180f else 0f,
@@ -471,6 +483,165 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
+                // Developer Tools section (all optional)
+                StaggeredReveal(visible = entered, delayMillis = 75) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SectionHeader(text = stringResource(R.string.settings_dev_tools))
+                        GroupedCard {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 58.dp)
+                                    .testTag("settings_shizuku_row")
+                                    .clickable { showShizukuSheet = true }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.background),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    PulseStatusDot(
+                                        active = shizukuStatus == ShizukuBridge.Status.READY,
+                                        color = when (shizukuStatus) {
+                                            ShizukuBridge.Status.READY -> EmeraldSuccess
+                                            ShizukuBridge.Status.NOT_INSTALLED -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            else -> AmberWarning
+                                        }
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.shizuku_title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = when (shizukuStatus) {
+                                            ShizukuBridge.Status.READY -> stringResource(R.string.shizuku_status_ready)
+                                            ShizukuBridge.Status.PERMISSION_REQUIRED -> stringResource(R.string.shizuku_status_perm)
+                                            ShizukuBridge.Status.NOT_RUNNING -> stringResource(R.string.shizuku_status_stopped)
+                                            ShizukuBridge.Status.NOT_INSTALLED -> stringResource(R.string.shizuku_optional_note)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            GroupedDivider()
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 58.dp)
+                                    .testTag("settings_lab_row")
+                                    .clickable { showLabSheet = true }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.background),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "JS",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.lab_title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${stringResource(R.string.lab_tab_scripts)} · ${stringResource(R.string.lab_tab_proxy)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            GroupedDivider()
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 58.dp)
+                                    .testTag("settings_dev_inspector_row")
+                                    .clickable {
+                                        AppPreferences.setDevInspectorEnabled(context, !devInspectorEnabled)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.background),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "HUD",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.dev_inspector_title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.dev_inspector_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = devInspectorEnabled,
+                                    onCheckedChange = { AppPreferences.setDevInspectorEnabled(context, it) },
+                                    modifier = Modifier.testTag("settings_dev_inspector_switch")
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
                 // More section
                 StaggeredReveal(visible = entered, delayMillis = 95) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -638,5 +809,20 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showShizukuSheet) {
+        ShizukuControlSheet(
+            onDismiss = {
+                showShizukuSheet = false
+                shizukuStatus = ShizukuBridge.detectStatus(context)
+            }
+        )
+    }
+
+    if (showLabSheet) {
+        ScriptProxyLabSheet(
+            onDismiss = { showLabSheet = false }
+        )
     }
 }

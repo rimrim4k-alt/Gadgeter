@@ -50,21 +50,28 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,13 +94,17 @@ import top.wsdx233.gadgeter.ui.components.MorphingAppIcon
 import top.wsdx233.gadgeter.ui.components.StaggeredReveal
 import top.wsdx233.gadgeter.ui.components.WrapFlowRow
 import top.wsdx233.gadgeter.ui.components.pressScale
+import top.wsdx233.gadgeter.ui.theme.ConsoleBackground
+import top.wsdx233.gadgeter.ui.theme.ConsoleText
 import top.wsdx233.gadgeter.ui.theme.EmeraldSuccess
 import top.wsdx233.gadgeter.ui.theme.EmeraldSuccessContainer
 import top.wsdx233.gadgeter.ui.theme.JetBrainsMonoFontFamily
 import top.wsdx233.gadgeter.ui.theme.OnEmeraldSuccessContainer
 import top.wsdx233.gadgeter.util.ActiveTargetIconStore
+import top.wsdx233.gadgeter.util.BuildBundleExporter
 import top.wsdx233.gadgeter.util.PatchDiagnosticsStore
 import top.wsdx233.gadgeter.util.PatchStorage
+import top.wsdx233.gadgeter.util.ShizukuBridge
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,15 +114,23 @@ fun ResultScreen(
     onBackHome: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val latestReport = remember(apkPath) { PatchStorage.getLatestReport(context) }
     val latestDiagnostics = remember(apkPath) { PatchDiagnosticsStore.getLatest() }
     val targetSnap by ActiveTargetIconStore.snapshot.collectAsStateWithLifecycle()
     var showDiffSheet by remember { mutableStateOf(false) }
     var showCompanionSheet by remember { mutableStateOf(false) }
+    var showShizukuDeck by remember { mutableStateOf(false) }
+    var shizukuStatus by remember { mutableStateOf(ShizukuBridge.detectStatus(context)) }
+    var shizukuDowngrade by remember { mutableStateOf(true) }
+    var shizukuGrantPerms by remember { mutableStateOf(false) }
+    var shizukuInstalling by remember { mutableStateOf(false) }
+    var shizukuOutcome by remember { mutableStateOf<ShizukuBridge.InstallOutcome?>(null) }
     val haptics = LocalHapticFeedback.current
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         entered = true
+        shizukuStatus = ShizukuBridge.detectStatus(context)
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 
@@ -546,6 +565,55 @@ fun ResultScreen(
                                     )
                                 }
                             }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            val bundleChooserTitle = stringResource(R.string.bundle_share_title)
+                            Surface(
+                                onClick = {
+                                    BuildBundleExporter.shareBundle(
+                                        context = context,
+                                        chooserTitle = bundleChooserTitle,
+                                        packageName = latestReport.packageName
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("result_share_bundle_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Share,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.bundle_export_btn),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Text(
+                                        text = ".TXT",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(22.dp))
@@ -624,6 +692,177 @@ fun ResultScreen(
                         )
                     }
                 }
+
+                if (shizukuStatus == ShizukuBridge.Status.READY) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    StaggeredReveal(visible = entered, delayMillis = 250) {
+                        GroupedCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("result_shizuku_card")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.shizuku_silent_install),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(99.dp),
+                                        color = EmeraldSuccessContainer
+                                    ) {
+                                        Text(
+                                            text = "READY",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            color = EmeraldSuccess,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Switch(
+                                            checked = shizukuDowngrade,
+                                            onCheckedChange = { shizukuDowngrade = it }
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.shizuku_downgrade),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(start = 6.dp)
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Switch(
+                                            checked = shizukuGrantPerms,
+                                            onCheckedChange = { shizukuGrantPerms = it }
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.shizuku_grant_perms),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(start = 6.dp)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            if (shizukuInstalling) return@Button
+                                            shizukuInstalling = true
+                                            shizukuOutcome = null
+                                            scope.launch {
+                                                val out = ShizukuBridge.installApkSilent(
+                                                    apkFile = File(apkPath),
+                                                    allowDowngrade = shizukuDowngrade,
+                                                    grantPermissions = shizukuGrantPerms
+                                                )
+                                                shizukuOutcome = out
+                                                shizukuInstalling = false
+                                            }
+                                        },
+                                        enabled = !shizukuInstalling,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1.2f)
+                                            .height(48.dp)
+                                            .testTag("result_shizuku_install_button")
+                                    ) {
+                                        if (shizukuInstalling) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                            Spacer(modifier = Modifier.padding(start = 6.dp))
+                                            Text(stringResource(R.string.shizuku_installing), maxLines = 1)
+                                        } else {
+                                            Text(
+                                                text = stringResource(R.string.shizuku_silent_install),
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = { showShizukuDeck = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(0.9f)
+                                            .height(48.dp)
+                                            .testTag("result_shizuku_deck_button")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.shizuku_deck_button),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                shizukuOutcome?.let { outcome ->
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (outcome.success) EmeraldSuccessContainer else ConsoleBackground,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (outcome.success) EmeraldSuccess.copy(alpha = 0.4f) else MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                                        )
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = if (outcome.success) stringResource(R.string.shizuku_install_ok) else outcome.diagnosticMessage,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (outcome.success) OnEmeraldSuccessContainer else MaterialTheme.colorScheme.error
+                                            )
+                                            if (!outcome.success && outcome.rawOutput.isNotBlank()) {
+                                                Text(
+                                                    text = outcome.rawOutput.take(260),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    color = ConsoleText.copy(alpha = 0.85f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -652,6 +891,16 @@ fun ResultScreen(
             initialPackageName = latestReport?.packageName.orEmpty(),
             scriptFileName = activeScriptName,
             onDismiss = { showCompanionSheet = false }
+        )
+    }
+
+    if (showShizukuDeck) {
+        ShizukuControlSheet(
+            initialPackageName = latestReport?.packageName.orEmpty(),
+            onDismiss = {
+                showShizukuDeck = false
+                shizukuStatus = ShizukuBridge.detectStatus(context)
+            }
         )
     }
 }

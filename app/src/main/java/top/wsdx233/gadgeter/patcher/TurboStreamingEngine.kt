@@ -25,7 +25,7 @@ import java.util.zip.ZipOutputStream
  */
 object TurboStreamingEngine {
 
-    const val STREAM_BUFFER_SIZE = 128 * 1024 // 128 KB (8x faster than 16 KB)
+    const val STREAM_BUFFER_SIZE = 256 * 1024 // 256 KB Turbo Max buffer
     private const val LOCAL_HEADER_SIZE = 30
     private const val ALIGN_EXTRA_HEADER_ID = 0xD935
     private const val DEFAULT_STORED_ALIGN = 4
@@ -68,8 +68,18 @@ object TurboStreamingEngine {
         val copiedFromSourceCount: Int,
         val replacedOrAddedCount: Int,
         val deletedOrStrippedCount: Int,
-        val totalBytesWritten: Long
-    )
+        val totalBytesWritten: Long,
+        val rawPassthroughCount: Int = 0,
+        val rawBytesSavedFromRecompress: Long = 0L,
+        val elapsedMs: Long = 0L,
+        val usedRawPassthrough: Boolean = false
+    ) {
+        val throughputMbPerSec: Double
+            get() {
+                if (elapsedMs <= 0L) return 0.0
+                return (totalBytesWritten / (1024.0 * 1024.0)) / (elapsedMs / 1000.0)
+            }
+    }
 
     private class CountingOutputStream(out: OutputStream) : FilterOutputStream(out) {
         var bytesWritten: Long = 0L
@@ -396,6 +406,7 @@ object TurboStreamingEngine {
         deletedEntryPaths: Set<String> = emptySet(),
         onProgress: ((String, Float) -> Unit)? = null
     ): RepackStats {
+        val startNs = System.nanoTime()
         outputApk.parentFile?.mkdirs()
         val overlayFiles = LinkedHashMap<String, File>()
         if (overlayDir.exists()) {
@@ -468,6 +479,38 @@ object TurboStreamingEngine {
         val namesBySource = Array(allSources.size) { HashSet<String>() }
         for ((name, sourceIdx) in winnerSourceByName) {
             namesBySource[sourceIdx].add(name)
+        }
+
+        // Turbo Max fast path: true raw-compressed byte passthrough without inflating/re-deflating
+        val parsedSourceDirs = allSources.map { RawZipPassthrough.readCentralDirectory(it) }
+        if (parsedSourceDirs.all { it != null }) {
+            val rawResult = RawZipPassthrough.writeRepackedApk(
+                allSources = allSources,
+                sourceDirs = parsedSourceDirs.filterNotNull(),
+                namesBySource = namesBySource,
+                overlayFiles = overlayFiles,
+                deletedNorm = deletedNorm,
+                strippedCountInitial = strippedCount,
+                outputApk = outputApk,
+                shouldStoreUncompressed = ::shouldStoreUncompressed,
+                buildAlignmentExtra = ::buildAlignmentExtra,
+                nativeLibAlign = NATIVE_LIB_ALIGN,
+                defaultStoredAlign = DEFAULT_STORED_ALIGN,
+                onProgress = onProgress
+            )
+            if (rawResult != null) {
+                val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                return RepackStats(
+                    copiedFromSourceCount = rawResult.copiedFromSourceCount,
+                    replacedOrAddedCount = rawResult.replacedOrAddedCount,
+                    deletedOrStrippedCount = rawResult.deletedOrStrippedCount,
+                    totalBytesWritten = rawResult.totalBytesWritten,
+                    rawPassthroughCount = rawResult.rawPassthroughCount,
+                    rawBytesSavedFromRecompress = rawResult.rawBytesSavedFromRecompress,
+                    elapsedMs = elapsedMs,
+                    usedRawPassthrough = true
+                )
+            }
         }
 
         val buffer = ByteArray(STREAM_BUFFER_SIZE)
@@ -586,11 +629,14 @@ object TurboStreamingEngine {
             onProgress?.invoke("Streaming repack complete", 1f)
         }
 
+        val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
         return RepackStats(
             copiedFromSourceCount = copiedCount,
             replacedOrAddedCount = replacedCount,
             deletedOrStrippedCount = strippedCount,
-            totalBytesWritten = countingOut.bytesWritten
+            totalBytesWritten = countingOut.bytesWritten,
+            elapsedMs = elapsedMs,
+            usedRawPassthrough = false
         )
     }
 
