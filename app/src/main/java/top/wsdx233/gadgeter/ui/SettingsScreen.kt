@@ -78,12 +78,14 @@ import top.wsdx233.gadgeter.ui.components.PulseStatusDot
 import top.wsdx233.gadgeter.ui.components.SectionHeader
 import top.wsdx233.gadgeter.ui.components.SelectionCheckIndicator
 import top.wsdx233.gadgeter.ui.components.StaggeredReveal
+import top.wsdx233.gadgeter.ui.components.ToolArtworkBadge
 import top.wsdx233.gadgeter.ui.theme.AmberWarning
 import top.wsdx233.gadgeter.ui.theme.EmeraldSuccess
 import top.wsdx233.gadgeter.ui.theme.JetBrainsMonoFontFamily
 import top.wsdx233.gadgeter.util.AppPreferences
 import top.wsdx233.gadgeter.util.AppUpdater
 import top.wsdx233.gadgeter.util.CacheCleaner
+import top.wsdx233.gadgeter.util.PermissionChecker
 import top.wsdx233.gadgeter.util.ShizukuBridge
 import top.wsdx233.gadgeter.util.ThemeMode
 
@@ -95,6 +97,7 @@ fun SettingsScreen(
     onOpenHistory: () -> Unit = {},
     onOpenVault: () -> Unit = {},
     onOpenKeystore: () -> Unit = {},
+    onOpenPermissions: () -> Unit = {},
     showBackButton: Boolean = true
 ) {
     val context = LocalContext.current
@@ -103,6 +106,7 @@ fun SettingsScreen(
 
     val themeMode by AppPreferences.themeMode.collectAsStateWithLifecycle()
     val devInspectorEnabled by AppPreferences.devInspectorEnabled.collectAsStateWithLifecycle()
+    val smartAutoTuneEnabled by AppPreferences.smartAutoTuneEnabled.collectAsStateWithLifecycle()
     val currentLanguageCode by AppPreferences.languageCode.collectAsStateWithLifecycle()
     val currentLanguage = remember(currentLanguageCode) {
         AppPreferences.findLanguage(currentLanguageCode)
@@ -488,6 +492,52 @@ fun SettingsScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         SectionHeader(text = stringResource(R.string.settings_dev_tools))
                         GroupedCard {
+                            val permSnap = remember(shizukuStatus) { PermissionChecker.inspect(context) }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 68.dp)
+                                    .testTag("settings_permissions_row")
+                                    .clickable(onClick = onOpenPermissions)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ToolArtworkBadge(
+                                    imageRes = R.drawable.img_vault_banner_1797825095597,
+                                    contentDescription = stringResource(R.string.perms_title),
+                                    borderColor = if (permSnap.allRecommendedGranted) {
+                                        EmeraldSuccess.copy(alpha = 0.55f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    },
+                                    statusDotColor = if (permSnap.allRecommendedGranted) EmeraldSuccess else AmberWarning,
+                                    statusPulse = permSnap.allRecommendedGranted
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.perms_title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${permSnap.grantedCount} / ${permSnap.totalCount} · ${stringResource(R.string.perms_subtitle)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            GroupedDivider()
+
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -497,28 +547,28 @@ fun SettingsScreen(
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(MaterialTheme.colorScheme.background),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    PulseStatusDot(
-                                        active = shizukuStatus == ShizukuBridge.Status.READY,
-                                        color = when (shizukuStatus) {
-                                            ShizukuBridge.Status.READY -> EmeraldSuccess
-                                            ShizukuBridge.Status.NOT_INSTALLED -> MaterialTheme.colorScheme.onSurfaceVariant
-                                            else -> AmberWarning
-                                        }
-                                    )
+                                val shizukuDotColor = when (shizukuStatus) {
+                                    ShizukuBridge.Status.READY -> EmeraldSuccess
+                                    ShizukuBridge.Status.NOT_INSTALLED -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    else -> AmberWarning
                                 }
+                                ToolArtworkBadge(
+                                    imageRes = R.drawable.img_shizuku_deck_banner_1798628172165,
+                                    contentDescription = stringResource(R.string.shizuku_title),
+                                    borderColor = if (shizukuStatus == ShizukuBridge.Status.READY) {
+                                        EmeraldSuccess.copy(alpha = 0.55f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    },
+                                    statusDotColor = shizukuDotColor,
+                                    statusPulse = shizukuStatus == ShizukuBridge.Status.READY
+                                )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = stringResource(R.string.shizuku_title),
                                         style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
@@ -545,33 +595,22 @@ fun SettingsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 58.dp)
+                                    .heightIn(min = 68.dp)
                                     .testTag("settings_lab_row")
                                     .clickable { showLabSheet = true }
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(MaterialTheme.colorScheme.background),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "JS",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
+                                ToolArtworkBadge(
+                                    imageRes = R.drawable.img_script_studio_banner_1797856053511,
+                                    contentDescription = stringResource(R.string.lab_title)
+                                )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = stringResource(R.string.lab_title),
                                         style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
@@ -593,7 +632,7 @@ fun SettingsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 58.dp)
+                                    .heightIn(min = 68.dp)
                                     .testTag("settings_dev_inspector_row")
                                     .clickable {
                                         AppPreferences.setDevInspectorEnabled(context, !devInspectorEnabled)
@@ -601,21 +640,17 @@ fun SettingsScreen(
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(MaterialTheme.colorScheme.background),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "HUD",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
+                                ToolArtworkBadge(
+                                    imageRes = R.drawable.img_dev_inspector_thumb_1798628172061,
+                                    contentDescription = stringResource(R.string.dev_inspector_title),
+                                    borderColor = if (devInspectorEnabled) {
+                                        EmeraldSuccess.copy(alpha = 0.6f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    },
+                                    statusDotColor = if (devInspectorEnabled) EmeraldSuccess else null,
+                                    statusPulse = devInspectorEnabled
+                                )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -634,6 +669,51 @@ fun SettingsScreen(
                                     checked = devInspectorEnabled,
                                     onCheckedChange = { AppPreferences.setDevInspectorEnabled(context, it) },
                                     modifier = Modifier.testTag("settings_dev_inspector_switch")
+                                )
+                            }
+
+                            GroupedDivider()
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 68.dp)
+                                    .testTag("settings_auto_tune_row")
+                                    .clickable {
+                                        AppPreferences.setSmartAutoTuneEnabled(context, !smartAutoTuneEnabled)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ToolArtworkBadge(
+                                    imageRes = R.drawable.img_recipes_banner_1798628173898,
+                                    contentDescription = stringResource(R.string.auto_tune_title),
+                                    borderColor = if (smartAutoTuneEnabled) {
+                                        EmeraldSuccess.copy(alpha = 0.6f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    },
+                                    statusDotColor = if (smartAutoTuneEnabled) EmeraldSuccess else null,
+                                    statusPulse = smartAutoTuneEnabled
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.auto_tune_title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.auto_tune_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = smartAutoTuneEnabled,
+                                    onCheckedChange = { AppPreferences.setSmartAutoTuneEnabled(context, it) },
+                                    modifier = Modifier.testTag("settings_auto_tune_switch")
                                 )
                             }
                         }

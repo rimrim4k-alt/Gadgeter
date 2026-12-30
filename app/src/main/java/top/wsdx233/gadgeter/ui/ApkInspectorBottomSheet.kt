@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -64,6 +65,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
 import top.wsdx233.gadgeter.R
 import top.wsdx233.gadgeter.patcher.ApkInspector
+import top.wsdx233.gadgeter.patcher.PreBuildCompatibilityChecker
 import java.io.File
 import java.io.FileOutputStream
 import top.wsdx233.gadgeter.ui.components.GroupedCard
@@ -371,6 +373,96 @@ fun ApkInspectorBottomSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 color = OnAmberWarningContainer
+                            )
+                        }
+                    }
+                }
+
+                report.compatibilityReport?.let { compat ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val (cardBg, accentFg, levelLabel) = when (compat.level) {
+                        PreBuildCompatibilityChecker.Level.HIGH -> Triple(
+                            EmeraldSuccessContainer,
+                            EmeraldSuccess,
+                            stringResource(R.string.compat_level_high)
+                        )
+                        PreBuildCompatibilityChecker.Level.MODERATE -> Triple(
+                            AmberWarningContainer,
+                            AmberWarning,
+                            stringResource(R.string.compat_level_medium)
+                        )
+                        PreBuildCompatibilityChecker.Level.LIMITED -> Triple(
+                            MaterialTheme.colorScheme.errorContainer,
+                            MaterialTheme.colorScheme.error,
+                            stringResource(R.string.compat_level_low)
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("inspector_compat_card"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = cardBg,
+                        border = BorderStroke(1.dp, accentFg.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.compat_card_title),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${compat.score}/100 · $levelLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentFg
+                                )
+                            }
+                            compat.findings.take(4).forEach { f ->
+                                val dotColor = when (f.severity) {
+                                    PreBuildCompatibilityChecker.Severity.OK -> EmeraldSuccess
+                                    PreBuildCompatibilityChecker.Severity.CRITICAL -> MaterialTheme.colorScheme.error
+                                    PreBuildCompatibilityChecker.Severity.WARN -> AmberWarning
+                                    PreBuildCompatibilityChecker.Severity.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
+                                    )
+                                    Text(
+                                        text = f.message,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Text(
+                                text = compat.autoTuneNote,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = accentFg,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

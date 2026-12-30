@@ -235,6 +235,73 @@ object ShizukuBridge {
         return PerfBenchmarkStore.Sample(coldStartMs = coldMs, pssMb = pssMb)
     }
 
+    suspend fun readCrashLog(packageName: String): CrashLogAnalyzer.CrashReport {
+        val cleanPkg = packageName.trim().takeIf { isValidPackageName(it) }.orEmpty()
+        val crashRes = runShell(arrayOf("logcat", "-d", "-b", "crash", "-t", "250"))
+        val primary = CrashLogAnalyzer.analyze(crashRes.combinedOutput, cleanPkg)
+        if (primary.cause != CrashLogAnalyzer.Cause.NONE_FOUND) {
+            return primary
+        }
+        val mainRes = runShell(arrayOf("logcat", "-d", "-t", "300"))
+        val secondary = CrashLogAnalyzer.analyze(mainRes.combinedOutput, cleanPkg)
+        return if (secondary.cause != CrashLogAnalyzer.Cause.NONE_FOUND) secondary else primary
+    }
+
+    enum class SmokeStatus { ALIVE_OK, EXITED_EARLY, INVALID_PACKAGE }
+
+    data class SmokeTestResult(
+        val status: SmokeStatus,
+        val aliveSeconds: Int,
+        val crashReport: CrashLogAnalyzer.CrashReport? = null,
+        val detail: String = ""
+    )
+
+    suspend fun runSmokeTest(packageName: String, waitSeconds: Int = 5): SmokeTestResult {
+        val cleanPkg = packageName.trim()
+        if (!isValidPackageName(cleanPkg)) {
+            return SmokeTestResult(SmokeStatus.INVALID_PACKAGE, 0, detail = "Invalid package name")
+        }
+        val targetSeconds = waitSeconds.coerceIn(2, 12)
+        forceStop(cleanPkg)
+        kotlinx.coroutines.delay(250L)
+        launchPackage(cleanPkg)
+
+        var lastAliveSecond = 0
+        var everSeenAlive = false
+        for (sec in 1..targetSeconds) {
+            kotlinx.coroutines.delay(1000L)
+            val pidRes = runShell(arrayOf("pidof", cleanPkg))
+            val alive = hasValidPid(pidRes.stdout)
+            if (alive) {
+                everSeenAlive = true
+                lastAliveSecond = sec
+            } else if (everSeenAlive || sec >= 2) {
+                val report = readCrashLog(cleanPkg)
+                val msg = if (report.cause != CrashLogAnalyzer.Cause.NONE_FOUND) {
+                    report.headline
+                } else {
+                    "Process exited after ${lastAliveSecond}s"
+                }
+                return SmokeTestResult(
+                    status = SmokeStatus.EXITED_EARLY,
+                    aliveSeconds = lastAliveSecond,
+                    crashReport = report,
+                    detail = msg
+                )
+            }
+        }
+        return SmokeTestResult(
+            status = SmokeStatus.ALIVE_OK,
+            aliveSeconds = targetSeconds,
+            detail = "Stayed alive for ${targetSeconds}s"
+        )
+    }
+
+    fun hasValidPid(pidofOutput: String): Boolean = pidofOutput
+        .trim()
+        .split(Regex("\\s+"))
+        .any { token -> token.toIntOrNull()?.let { it > 0 } == true }
+
     suspend fun pullPackageApks(packageName: String, destDir: File): List<File> =
         withContext(Dispatchers.IO) {
             val remotePaths = listPackageApkPaths(packageName)

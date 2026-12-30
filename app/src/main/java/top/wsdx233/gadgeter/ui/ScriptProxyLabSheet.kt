@@ -55,7 +55,9 @@ import androidx.compose.ui.unit.dp
 import top.wsdx233.gadgeter.R
 import top.wsdx233.gadgeter.ui.components.GroupedCard
 import top.wsdx233.gadgeter.ui.components.GroupedDivider
+import androidx.compose.ui.graphics.Color
 import top.wsdx233.gadgeter.ui.components.PulseStatusDot
+import top.wsdx233.gadgeter.ui.components.ToolHeroBanner
 import top.wsdx233.gadgeter.ui.theme.AmberWarning
 import top.wsdx233.gadgeter.ui.theme.AmberWarningContainer
 import top.wsdx233.gadgeter.ui.theme.ConsoleBackground
@@ -105,25 +107,25 @@ fun ScriptProxyLabSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            ToolHeroBanner(
+                imageRes = R.drawable.img_script_studio_banner_1797856053511,
+                eyebrow = "FRIDA · PROXY",
+                title = stringResource(R.string.lab_title),
+                subtitle = "${stringResource(R.string.lab_tab_scripts)} · ${stringResource(R.string.lab_tab_proxy)}",
+                accentColor = if (attachedId.isNotBlank()) EmeraldSuccess else Color(0xFFE5E7EB),
+                showPulseDot = attachedId.isNotBlank(),
+                height = 108.dp
             ) {
-                Text(
-                    text = stringResource(R.string.lab_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("lab_close_button")) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = stringResource(R.string.cancel),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = Color.White
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             TabRow(
                 selectedTabIndex = selectedTab,

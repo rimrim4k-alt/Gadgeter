@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import top.wsdx233.gadgeter.R
 import top.wsdx233.gadgeter.ui.components.GroupedCard
 import top.wsdx233.gadgeter.ui.components.GroupedDivider
+import androidx.compose.ui.graphics.Color
+import top.wsdx233.gadgeter.ui.components.ToolHeroBanner
 import top.wsdx233.gadgeter.ui.components.WrapFlowRow
 import top.wsdx233.gadgeter.ui.theme.JetBrainsMonoFontFamily
 import top.wsdx233.gadgeter.util.QuickRecipesStore
@@ -79,22 +81,19 @@ fun QuickRecipesSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            ToolHeroBanner(
+                imageRes = R.drawable.img_recipes_banner_1798628173898,
+                eyebrow = if (recipes.isNotEmpty()) "${recipes.size} SAVED" else "PRESETS",
+                title = stringResource(R.string.recipes_title),
+                subtitle = stringResource(R.string.dock_recipes_sub),
+                accentColor = Color(0xFFE5E7EB),
+                height = 104.dp
             ) {
-                Text(
-                    text = stringResource(R.string.recipes_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("recipes_close_button")) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = stringResource(R.string.cancel),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = Color.White
                     )
                 }
             }

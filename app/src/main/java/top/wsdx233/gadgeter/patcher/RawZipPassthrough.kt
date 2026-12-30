@@ -366,7 +366,7 @@ internal object RawZipPassthrough {
                                 )
                                 rawPassthroughCount++
                                 rawBytesSaved += srcEntry.uncompressedSize
-                            } else if (srcEntry.method == METHOD_STORED) {
+                            } else if (srcEntry.method == METHOD_STORED && srcEntry.compressedSize == srcEntry.uncompressedSize) {
                                 // Raw STORED copy with exact 4B / 16KB alignment
                                 val align = if (name.endsWith(".so", ignoreCase = true)) nativeLibAlign else defaultStoredAlign
                                 val extra = buildAlignmentExtra(outPos + LFH_SIZE + nameBytes.size, align)
@@ -400,6 +400,8 @@ internal object RawZipPassthrough {
                                 )
                                 rawPassthroughCount++
                                 rawBytesSaved += srcEntry.uncompressedSize
+                            } else if (srcEntry.method == METHOD_STORED) {
+                                throw IllegalStateException("Mismatched STORED entry sizes for $name")
                             } else {
                                 // Rare case: source entry was DEFLATED but policy requires STORED (e.g. .so / resources.arsc)
                                 val rawStream = BoundedChannelInputStream(srcChannel, rawDataOffset, srcEntry.compressedSize)

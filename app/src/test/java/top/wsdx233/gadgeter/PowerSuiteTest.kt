@@ -138,4 +138,11 @@ class PowerSuiteTest {
         assertEquals("+45 ms", top.wsdx233.gadgeter.util.PerfBenchmarkStore.formatSignedDelta(45L, "ms"))
         assertEquals("-12 MB", top.wsdx233.gadgeter.util.PerfBenchmarkStore.formatSignedDelta(-12L, "MB"))
     }
+
+    @Test
+    fun permissionChecker_countsGrantedCorrectly() {
+        assertEquals(0, top.wsdx233.gadgeter.util.PermissionChecker.countGranted(false, false, false, false))
+        assertEquals(2, top.wsdx233.gadgeter.util.PermissionChecker.countGranted(true, false, true, false))
+        assertEquals(4, top.wsdx233.gadgeter.util.PermissionChecker.countGranted(true, true, true, true))
+    }
 }

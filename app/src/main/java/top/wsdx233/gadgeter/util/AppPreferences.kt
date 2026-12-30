@@ -30,8 +30,11 @@ object AppPreferences {
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_LANGUAGE = "app_language"
     private const val KEY_ONBOARDING_SEEN = "onboarding_seen"
+    private const val KEY_PERMISSIONS_SETUP_SEEN = "permissions_setup_seen"
+    private const val KEY_WORKSPACE_TREE_URI = "workspace_tree_uri"
     private const val KEY_DISMISSED_UPDATE_TAG = "dismissed_update_tag"
     private const val KEY_DEV_INSPECTOR = "dev_inspector_enabled"
+    private const val KEY_SMART_AUTO_TUNE = "smart_auto_tune_enabled"
 
     val supportedLanguages: List<LanguageOption> = listOf(
         LanguageOption("system", "System Default", "Device language", "GLOBAL"),
@@ -58,8 +61,17 @@ object AppPreferences {
     private val _onboardingSeen = MutableStateFlow(false)
     val onboardingSeen: StateFlow<Boolean> = _onboardingSeen.asStateFlow()
 
+    private val _permissionsSetupSeen = MutableStateFlow(false)
+    val permissionsSetupSeen: StateFlow<Boolean> = _permissionsSetupSeen.asStateFlow()
+
+    private val _workspaceTreeUri = MutableStateFlow<String?>(null)
+    val workspaceTreeUri: StateFlow<String?> = _workspaceTreeUri.asStateFlow()
+
     private val _devInspectorEnabled = MutableStateFlow(false)
     val devInspectorEnabled: StateFlow<Boolean> = _devInspectorEnabled.asStateFlow()
+
+    private val _smartAutoTuneEnabled = MutableStateFlow(true)
+    val smartAutoTuneEnabled: StateFlow<Boolean> = _smartAutoTuneEnabled.asStateFlow()
 
     private var initialized = false
 
@@ -69,7 +81,10 @@ object AppPreferences {
         _themeMode.value = ThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.key))
         _languageCode.value = prefs.getString(KEY_LANGUAGE, "system") ?: "system"
         _onboardingSeen.value = prefs.getBoolean(KEY_ONBOARDING_SEEN, false)
+        _permissionsSetupSeen.value = prefs.getBoolean(KEY_PERMISSIONS_SETUP_SEEN, false)
+        _workspaceTreeUri.value = prefs.getString(KEY_WORKSPACE_TREE_URI, null)
         _devInspectorEnabled.value = prefs.getBoolean(KEY_DEV_INSPECTOR, false)
+        _smartAutoTuneEnabled.value = prefs.getBoolean(KEY_SMART_AUTO_TUNE, true)
         initialized = true
     }
 
@@ -78,6 +93,25 @@ object AppPreferences {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_ONBOARDING_SEEN, true)
+            .apply()
+    }
+
+    fun markPermissionsSetupSeen(context: Context) {
+        _permissionsSetupSeen.value = true
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_PERMISSIONS_SETUP_SEEN, true)
+            .apply()
+    }
+
+    fun setWorkspaceTreeUri(context: Context, uriString: String?) {
+        _workspaceTreeUri.value = uriString
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .apply {
+                if (uriString.isNullOrBlank()) remove(KEY_WORKSPACE_TREE_URI)
+                else putString(KEY_WORKSPACE_TREE_URI, uriString)
+            }
             .apply()
     }
 
@@ -97,6 +131,14 @@ object AppPreferences {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_DEV_INSPECTOR, enabled)
+            .apply()
+    }
+
+    fun setSmartAutoTuneEnabled(context: Context, enabled: Boolean) {
+        _smartAutoTuneEnabled.value = enabled
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SMART_AUTO_TUNE, enabled)
             .apply()
     }
 

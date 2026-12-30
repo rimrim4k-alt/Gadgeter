@@ -92,8 +92,11 @@ import top.wsdx233.gadgeter.ui.components.GroupedCard
 import top.wsdx233.gadgeter.ui.components.GroupedDivider
 import top.wsdx233.gadgeter.ui.components.MorphingAppIcon
 import top.wsdx233.gadgeter.ui.components.StaggeredReveal
+import top.wsdx233.gadgeter.ui.components.ToolHeroBanner
 import top.wsdx233.gadgeter.ui.components.WrapFlowRow
 import top.wsdx233.gadgeter.ui.components.pressScale
+import top.wsdx233.gadgeter.ui.theme.AmberWarning
+import top.wsdx233.gadgeter.ui.theme.AmberWarningContainer
 import top.wsdx233.gadgeter.ui.theme.ConsoleBackground
 import top.wsdx233.gadgeter.ui.theme.ConsoleText
 import top.wsdx233.gadgeter.ui.theme.EmeraldSuccess
@@ -102,9 +105,11 @@ import top.wsdx233.gadgeter.ui.theme.JetBrainsMonoFontFamily
 import top.wsdx233.gadgeter.ui.theme.OnEmeraldSuccessContainer
 import top.wsdx233.gadgeter.util.ActiveTargetIconStore
 import top.wsdx233.gadgeter.util.BuildBundleExporter
+import top.wsdx233.gadgeter.util.CrashLogAnalyzer
 import top.wsdx233.gadgeter.util.PatchDiagnosticsStore
 import top.wsdx233.gadgeter.util.PatchStorage
 import top.wsdx233.gadgeter.util.ShizukuBridge
+import top.wsdx233.gadgeter.util.SmartBuildProfileStore
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,6 +131,9 @@ fun ResultScreen(
     var shizukuGrantPerms by remember { mutableStateOf(false) }
     var shizukuInstalling by remember { mutableStateOf(false) }
     var shizukuOutcome by remember { mutableStateOf<ShizukuBridge.InstallOutcome?>(null) }
+    var smokeTesting by remember { mutableStateOf(false) }
+    var smokeResult by remember { mutableStateOf<ShizukuBridge.SmokeTestResult?>(null) }
+    var smokeFixAppliedNote by remember { mutableStateOf("") }
     val haptics = LocalHapticFeedback.current
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -707,31 +715,14 @@ fun ResultScreen(
                                     .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.shizuku_silent_install),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(99.dp),
-                                        color = EmeraldSuccessContainer
-                                    ) {
-                                        Text(
-                                            text = "READY",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            color = EmeraldSuccess,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
+                                ToolHeroBanner(
+                                    imageRes = R.drawable.img_shizuku_deck_banner_1798628172165,
+                                    eyebrow = "SHIZUKU · READY",
+                                    title = stringResource(R.string.shizuku_silent_install),
+                                    accentColor = EmeraldSuccess,
+                                    showPulseDot = true,
+                                    height = 78.dp
+                                )
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -858,6 +849,148 @@ fun ResultScreen(
                                             }
                                         }
                                     }
+                                }
+
+                                val targetPkg = latestReport?.packageName.orEmpty()
+                                if (targetPkg.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (smokeTesting) return@OutlinedButton
+                                            smokeTesting = true
+                                            smokeResult = null
+                                            smokeFixAppliedNote = ""
+                                            scope.launch {
+                                                val res = ShizukuBridge.runSmokeTest(targetPkg, waitSeconds = 5)
+                                                smokeResult = res
+                                                when (res.status) {
+                                                    ShizukuBridge.SmokeStatus.ALIVE_OK -> {
+                                                        val prev = SmartBuildProfileStore.getProfile(context.filesDir, targetPkg)
+                                                        SmartBuildProfileStore.recordProfile(
+                                                            context.filesDir,
+                                                            (prev ?: SmartBuildProfileStore.BuildProfile(packageName = targetPkg))
+                                                                .copy(
+                                                                    lastStatus = "VERIFIED_LAUNCH",
+                                                                    lastCrashCause = "",
+                                                                    updatedAtMillis = System.currentTimeMillis()
+                                                                )
+                                                        )
+                                                    }
+                                                    ShizukuBridge.SmokeStatus.EXITED_EARLY -> {
+                                                        val cause = res.crashReport?.cause
+                                                        if (cause != null && cause != CrashLogAnalyzer.Cause.NONE_FOUND) {
+                                                            SmartBuildProfileStore.recordCrash(context.filesDir, targetPkg, cause)
+                                                        }
+                                                    }
+                                                    ShizukuBridge.SmokeStatus.INVALID_PACKAGE -> Unit
+                                                }
+                                                smokeTesting = false
+                                            }
+                                        },
+                                        enabled = !smokeTesting && !shizukuInstalling,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("result_shizuku_smoke_button")
+                                    ) {
+                                        if (smokeTesting) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Spacer(modifier = Modifier.padding(start = 6.dp))
+                                            Text(stringResource(R.string.smoke_test_running), maxLines = 1)
+                                        } else {
+                                            Text(
+                                                text = stringResource(R.string.smoke_test_btn),
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+
+                                smokeResult?.let { sr ->
+                                    val isOk = sr.status == ShizukuBridge.SmokeStatus.ALIVE_OK
+                                    val fixPreset = sr.crashReport?.let { SmartBuildProfileStore.suggestFix(it.cause) }
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("result_smoke_card"),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isOk) EmeraldSuccessContainer else AmberWarningContainer,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isOk) EmeraldSuccess.copy(alpha = 0.4f) else AmberWarning.copy(alpha = 0.5f)
+                                        )
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isOk) {
+                                                    stringResource(R.string.smoke_test_ok, sr.aliveSeconds)
+                                                } else {
+                                                    stringResource(R.string.smoke_test_failed, sr.aliveSeconds)
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isOk) OnEmeraldSuccessContainer else MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (!isOk && sr.detail.isNotBlank()) {
+                                                Text(
+                                                    text = sr.detail,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                                                )
+                                            }
+                                            if (!isOk && fixPreset != null) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        val applied = SmartBuildProfileStore.applyFixToCache(context.cacheDir, fixPreset)
+                                                        smokeFixAppliedNote = applied.joinToString(" · ").ifBlank { fixPreset.summary }
+                                                    },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(48.dp)
+                                                        .testTag("result_smoke_apply_fix_button")
+                                                ) {
+                                                    Text(stringResource(R.string.crash_fix_apply_btn), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                                }
+                                            }
+                                            if (smokeFixAppliedNote.isNotBlank()) {
+                                                Text(
+                                                    text = "${stringResource(R.string.crash_fix_applied)}: $smokeFixAppliedNote",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    color = EmeraldSuccess,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = { showShizukuDeck = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("result_shizuku_crash_button")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.crash_log_result_hint),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }

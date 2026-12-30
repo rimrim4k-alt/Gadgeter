@@ -144,8 +144,7 @@ import top.wsdx233.gadgeter.util.AppExtractor
 import top.wsdx233.gadgeter.util.AppInfo
 import top.wsdx233.gadgeter.util.PatchProfile
 import top.wsdx233.gadgeter.util.PatchStorage
-import top.wsdx233.gadgeter.ui.components.PulseStatusDot
-import top.wsdx233.gadgeter.ui.theme.EmeraldSuccess
+import top.wsdx233.gadgeter.ui.components.WorkshopQuickDock
 import top.wsdx233.gadgeter.util.QuickRecipesStore
 import top.wsdx233.gadgeter.util.ShizukuBridge
 import java.io.File
@@ -700,47 +699,6 @@ fun HomeScreen(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
                 actions = {
-                    if (homeStage == HomeStage.WORKSHOP) {
-                        IconButton(
-                            onClick = { showWorkshopLabSheet = true },
-                            modifier = Modifier.testTag("open_workshop_lab_button")
-                        ) {
-                            Text(
-                                text = "JS",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                workshopShizukuStatus = ShizukuBridge.detectStatus(context)
-                                showWorkshopShizukuSheet = true
-                            },
-                            modifier = Modifier.testTag("open_workshop_shizuku_button")
-                        ) {
-                            PulseStatusDot(
-                                active = workshopShizukuStatus == ShizukuBridge.Status.READY,
-                                color = when (workshopShizukuStatus) {
-                                    ShizukuBridge.Status.READY -> EmeraldSuccess
-                                    ShizukuBridge.Status.NOT_INSTALLED -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    else -> AmberWarning
-                                }
-                            )
-                        }
-                        TextButton(
-                            onClick = { showQuickRecipesSheet = true },
-                            modifier = Modifier.testTag("open_quick_recipes_button")
-                        ) {
-                            Text(
-                                text = stringResource(R.string.recipes_short),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                        }
-                    }
                     IconButton(
                         onClick = {
                             coroutineScope.launch {
@@ -987,7 +945,23 @@ fun HomeScreen(
                             onChange = { homeStage = HomeStage.PICKER }
                         )
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        StaggeredReveal(visible = entered, delayMillis = 25) {
+                            WorkshopQuickDock(
+                                attachedScriptName = attachedScriptName,
+                                shizukuStatus = workshopShizukuStatus,
+                                recipeCount = quickRecipes.size,
+                                onOpenLab = { showWorkshopLabSheet = true },
+                                onOpenShizuku = {
+                                    workshopShizukuStatus = ShizukuBridge.detectStatus(context)
+                                    showWorkshopShizukuSheet = true
+                                },
+                                onOpenRecipes = { showQuickRecipesSheet = true }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
 
                 // Workshop step labels & live Pro module indicators
                 val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl

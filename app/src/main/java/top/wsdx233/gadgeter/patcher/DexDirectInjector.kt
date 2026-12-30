@@ -6,6 +6,7 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21c
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction31c
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction35c
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -22,6 +23,7 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21c
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction31c
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction35c
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference
@@ -74,7 +76,8 @@ object DexDirectInjector {
                 }
             }
 
-            val newClinit = buildPatchedClinit(targetDescriptor, existingClinit, libName)
+            val useJumbo = shouldUseJumboString(dexFile)
+            val newClinit = buildPatchedClinit(targetDescriptor, existingClinit, libName, useJumbo)
                 ?: return DirectInjectResult(success = false, reason = "<clinit>()V register limit reached")
 
             val updatedDirectMethods = if (existingClinit != null) {
@@ -109,8 +112,11 @@ object DexDirectInjector {
             if (tempOutputDex.exists()) tempOutputDex.delete()
             DexFileFactory.writeDexFile(tempOutputDex.absolutePath, outDex)
 
-            if (!tempOutputDex.exists() || tempOutputDex.length() == 0L) {
-                return DirectInjectResult(success = false, reason = "Generated DEX file is empty")
+            if (!tempOutputDex.exists() || tempOutputDex.length() < 112L) {
+                return DirectInjectResult(success = false, reason = "Generated DEX file is empty or truncated")
+            }
+            if (!verifyWrittenDex(tempOutputDex)) {
+                return DirectInjectResult(success = false, reason = "Generated DEX header verification failed")
             }
 
             tempOutputDex.copyTo(dexFile, overwrite = true)
@@ -122,18 +128,58 @@ object DexDirectInjector {
         }
     }
 
+    /**
+     * Selects CONST_STRING_JUMBO when a DEX file's string_ids_size approaches the 16-bit
+     * index limit (65,535), preventing overflow failures on huge game/super-app DEX files.
+     */
+    fun selectConstStringOpcode(stringIdCount: Int): Opcode =
+        if (stringIdCount >= 65_000) Opcode.CONST_STRING_JUMBO else Opcode.CONST_STRING
+
+    private fun shouldUseJumboString(dexFile: File): Boolean {
+        return runCatching {
+            java.io.RandomAccessFile(dexFile, "r").use { raf ->
+                if (raf.length() < 64L) return@use false
+                val hdr = ByteArray(64)
+                raf.readFully(hdr)
+                // DEX header offset 56 (0x38): uint32 string_ids_size (little-endian)
+                val count = (hdr[56].toInt() and 0xFF) or
+                    ((hdr[57].toInt() and 0xFF) shl 8) or
+                    ((hdr[58].toInt() and 0xFF) shl 16) or
+                    ((hdr[59].toInt() and 0xFF) shl 24)
+                selectConstStringOpcode(count) == Opcode.CONST_STRING_JUMBO
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun verifyWrittenDex(dexFile: File): Boolean {
+        return runCatching {
+            java.io.RandomAccessFile(dexFile, "r").use { raf ->
+                if (raf.length() < 112L) return@use false
+                val magic = ByteArray(8)
+                raf.readFully(magic)
+                ApkIntegrityVerifier.hasValidDexMagic(magic)
+            }
+        }.getOrDefault(false)
+    }
+
     private fun buildPatchedClinit(
         definingClass: String,
         existingClinit: Method?,
-        libName: String
+        libName: String,
+        useJumbo: Boolean
     ): Method? {
         val libStrRef = ImmutableStringReference(libName)
 
         if (existingClinit == null || existingClinit.implementation == null) {
+            val constInst = if (useJumbo) {
+                ImmutableInstruction31c(Opcode.CONST_STRING_JUMBO, 0, libStrRef)
+            } else {
+                ImmutableInstruction21c(Opcode.CONST_STRING, 0, libStrRef)
+            }
             val newImpl = ImmutableMethodImplementation(
                 1,
                 listOf(
-                    ImmutableInstruction21c(Opcode.CONST_STRING, 0, libStrRef),
+                    constInst,
                     ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 0, 0, 0, 0, 0, LOAD_LIBRARY_REF),
                     ImmutableInstruction10x(Opcode.RETURN_VOID)
                 ),
@@ -165,10 +211,15 @@ object DexDirectInjector {
         } else {
             BuilderInstruction3rc(Opcode.INVOKE_STATIC_RANGE, targetReg, 1, LOAD_LIBRARY_REF)
         }
+        val constBuilder = if (useJumbo) {
+            BuilderInstruction31c(Opcode.CONST_STRING_JUMBO, targetReg, libStrRef)
+        } else {
+            BuilderInstruction21c(Opcode.CONST_STRING, targetReg, libStrRef)
+        }
 
-        // Insert in order so instruction 0 is const-string and instruction 1 is invoke-static
+        // Insert in order so instruction 0 is const-string(/jumbo) and instruction 1 is invoke-static
         mutable.addInstruction(0, invokeInst)
-        mutable.addInstruction(0, BuilderInstruction21c(Opcode.CONST_STRING, targetReg, libStrRef))
+        mutable.addInstruction(0, constBuilder)
 
         val expandedImpl = object : MethodImplementation {
             override fun getRegisterCount(): Int = oldRegCount + 1

@@ -78,6 +78,7 @@ import top.wsdx233.gadgeter.ui.HomeScreen
 import top.wsdx233.gadgeter.ui.KeystoreScreen
 import top.wsdx233.gadgeter.ui.LanguageScreen
 import top.wsdx233.gadgeter.ui.OnboardingScreen
+import top.wsdx233.gadgeter.ui.PermissionsScreen
 import top.wsdx233.gadgeter.ui.ProcessingScreen
 import top.wsdx233.gadgeter.ui.ResultScreen
 import top.wsdx233.gadgeter.ui.SettingsScreen
@@ -131,9 +132,17 @@ fun AppNavigation(
     val navController = rememberNavController()
     val context = LocalContext.current
     val onboardingSeen by AppPreferences.onboardingSeen.collectAsStateWithLifecycle()
+    val permissionsSetupSeen by AppPreferences.permissionsSetupSeen.collectAsStateWithLifecycle()
     if (!onboardingSeen) {
         OnboardingScreen(
             onFinished = { AppPreferences.markOnboardingSeen(context) }
+        )
+        return
+    }
+    if (!permissionsSetupSeen) {
+        PermissionsScreen(
+            showBackButton = false,
+            onContinue = { AppPreferences.markPermissionsSetupSeen(context) }
         )
         return
     }
@@ -523,6 +532,7 @@ private fun GadgeterNavHost(
                 onOpenHistory = { navController.navigate("history") },
                 onOpenVault = { navController.navigate("vault") },
                 onOpenKeystore = { navController.navigate("keystore") },
+                onOpenPermissions = { navController.navigate("permissions") },
                 showBackButton = false
             )
         }
@@ -533,7 +543,14 @@ private fun GadgeterNavHost(
                 onOpenHistory = { navController.navigate("history") },
                 onOpenVault = { navController.navigate("vault") },
                 onOpenKeystore = { navController.navigate("keystore") },
+                onOpenPermissions = { navController.navigate("permissions") },
                 showBackButton = true
+            )
+        }
+        composable("permissions") {
+            PermissionsScreen(
+                showBackButton = true,
+                onContinue = { navController.popBackStack() }
             )
         }
         composable("keystore") {

@@ -7,9 +7,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import top.wsdx233.gadgeter.gadget.GadgetDownloader
+import top.wsdx233.gadgeter.util.AppPreferences
 import top.wsdx233.gadgeter.util.BuildTelemetry
 import top.wsdx233.gadgeter.util.PatchDiagnosticsStore
 import top.wsdx233.gadgeter.util.PatchStorage
+import top.wsdx233.gadgeter.util.SmartBuildProfileStore
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Collections
@@ -362,6 +364,54 @@ object PatchEngine {
             if (manifestSnapshotFile.exists() && manifestSnapshotFile.isFile) {
                 beforeManifestBytes = runCatching { manifestSnapshotFile.readBytes() }.getOrNull()
             }
+            val preAxmlReport = beforeManifestBytes?.let { AxmlIntegrityValidator.validate(it) }
+            if (preAxmlReport != null) {
+                diagListener.onLog("Manifest scan: ${preAxmlReport.summaryLine}")
+                preAxmlReport.warnings.forEach { w -> diagListener.onLog("Warning [AXML]: $w") }
+                val splitAudit = SplitMergeGuard.audit(
+                    requiresSplits = preAxmlReport.requiresSplits,
+                    requiredSplitTypes = preAxmlReport.requiredSplitTypes,
+                    mergedSplitCount = mergedSplitCount,
+                    existingAbis = turboExistingAbis,
+                    skippedConflicts = capturedConflicts
+                )
+                splitAudit.warnings.forEach { w -> diagListener.onLog("Warning [Split]: $w") }
+            }
+            val hasInternetPerm = beforeManifestBytes?.let { PatchSafetyGuard.manifestContainsInternetPermission(it) }
+            val existingLibsByAbi = HashMap<String, MutableSet<String>>()
+            var hasCompressedSo = false
+            val detectedEngines = runCatching {
+                val names = ArrayList<String>()
+                fun scanLibNames(apk: File) {
+                    java.util.zip.ZipFile(apk).use { z ->
+                        val en = z.entries()
+                        while (en.hasMoreElements()) {
+                            val entry = en.nextElement()
+                            val entryName = entry.name
+                            if (entryName.startsWith("lib/") && entryName.endsWith(".so", ignoreCase = true)) {
+                                if (entry.method != java.util.zip.ZipEntry.STORED) {
+                                    hasCompressedSo = true
+                                }
+                                names.add(entryName)
+                                val parts = entryName.split('/')
+                                if (parts.size == 3 && parts[1].isNotBlank()) {
+                                    existingLibsByAbi.getOrPut(parts[1]) { HashSet() }.add(parts[2])
+                                }
+                            }
+                        }
+                    }
+                }
+                scanLibNames(turboBaseApk)
+                for (split in turboSplitApks) {
+                    scanLibNames(split)
+                }
+                PatchSafetyGuard.detectEngines(names)
+            }.getOrDefault(emptyList())
+            if (detectedEngines.isNotEmpty()) {
+                val autoTuneOn = AppPreferences.smartAutoTuneEnabled.value
+                val wrapperHint = if (!request.safeLoadWrapper && !autoTuneOn) " (tip: enable Safe Load Wrapper for stability)" else ""
+                diagListener.onLog("Detected engine: ${detectedEngines.joinToString(", ")}$wrapperHint")
+            }
             currentCoroutineContext().ensureActive()
 
             // Step 2: Analyze AndroidManifest.xml (zero-ARSC binary AXML first + ApkFile + OS fallback)
@@ -399,6 +449,40 @@ object PatchEngine {
                 listener.onLog("Fallback component: ${manifestConfig.mainActivityName}")
             }
 
+            val autoTuneEnabled = AppPreferences.smartAutoTuneEnabled.value
+            val priorProfile = if (manifestConfig.packageName.isNotBlank()) {
+                SmartBuildProfileStore.getProfile(context.filesDir, manifestConfig.packageName)
+            } else null
+            val priorCrashCause = AutoTuneEngine.parseCrashCauseOrNull(priorProfile?.lastCrashCause)
+            val autoTune = AutoTuneEngine.compute(
+                AutoTuneEngine.AutoTuneInput(
+                    enabled = autoTuneEnabled,
+                    baseSafeLoadWrapper = request.safeLoadWrapper,
+                    baseHookMethod = request.preferredHookMethod,
+                    baseForceExtractNativeLibs = request.forceExtractNativeLibs,
+                    baseArchMode = request.archMode,
+                    baseNormalizedConfigJson = configCheck.normalizedJson,
+                    detectedEngines = detectedEngines,
+                    hasMultiProcess = preAxmlReport?.hasMultiProcessComponents == true,
+                    hasCompressedSo = hasCompressedSo,
+                    priorCrashCause = priorCrashCause
+                )
+            )
+            val effectiveSafeLoadWrapper = autoTune.safeLoadWrapper
+            val effectiveHookMethod = autoTune.preferredHookMethod
+            val effectiveForceExtract = autoTune.forceExtractNativeLibs
+            val effectiveArchMode = autoTune.archMode
+            val effectiveConfigJson = autoTune.normalizedConfigJson
+            if (autoTune.modified) {
+                diagListener.onLog(autoTune.summaryLine)
+            } else if (autoTuneEnabled) {
+                diagListener.onLog("Auto-Tune: defaults verified optimal")
+            }
+            val configRisks = PatchSafetyGuard.analyzeConfigRisks(effectiveConfigJson, hasInternetPerm)
+            configRisks.forEach { risk ->
+                diagListener.onLog("Warning [${risk.code}]: ${risk.message}")
+            }
+
             val orderedCandidates = buildList {
                 request.preferredTargetClass?.let { add(it) }
                 manifestConfig.candidateClasses.forEach { cls ->
@@ -406,7 +490,7 @@ object PatchEngine {
                 }
             }
             if (!request.preferredTargetClass.isNullOrBlank()) {
-                listener.onLog("Manual target override: ${request.preferredTargetClass} (hook=${request.preferredHookMethod})")
+                listener.onLog("Manual target override: ${request.preferredTargetClass} (hook=$effectiveHookMethod)")
             }
 
             if (orderedCandidates.isEmpty()) {
@@ -435,7 +519,7 @@ object PatchEngine {
             var usedFastDex = false
 
             // 3A. Fast path: in-memory dexlib2 patch (only for auto / <clinit> without safe try/catch wrapper)
-            if (!request.safeLoadWrapper && (request.preferredHookMethod == "auto" || request.preferredHookMethod == "clinit")) {
+            if (!effectiveSafeLoadWrapper && (effectiveHookMethod == "auto" || effectiveHookMethod == "clinit")) {
                 for (candidate in dexIndex.matchedCandidates) {
                     currentCoroutineContext().ensureActive()
                     listener.onLog("Fast DEX inject: trying ${candidate.className} (${candidate.dexFile.name})...")
@@ -461,7 +545,7 @@ object PatchEngine {
                     }
                 }
             } else {
-                val modeReason = if (request.safeLoadWrapper) "safe try/catch wrapper enabled" else "preferred method: ${request.preferredHookMethod}"
+                val modeReason = if (effectiveSafeLoadWrapper) "safe try/catch wrapper enabled" else "preferred method: $effectiveHookMethod"
                 listener.onLog("Using Smali multi-hook injector ($modeReason)")
             }
 
@@ -476,8 +560,8 @@ object PatchEngine {
                         targetClassName = candidate.className,
                         libName = libInfo.loadLibraryName,
                         apiLevel = candidate.apiLevel,
-                        preferredMethod = request.preferredHookMethod,
-                        safeWrapper = request.safeLoadWrapper
+                        preferredMethod = effectiveHookMethod,
+                        safeWrapper = effectiveSafeLoadWrapper
                     )
                     if (singleRes.success) {
                         hookedClass = candidate.className
@@ -518,8 +602,8 @@ object PatchEngine {
                     val result = GadgetInjector.injectLoadLibraryWithFallback(
                         smaliFile = smaliFile,
                         libName = libInfo.loadLibraryName,
-                        preferredMethod = request.preferredHookMethod,
-                        safeWrapper = request.safeLoadWrapper
+                        preferredMethod = effectiveHookMethod,
+                        safeWrapper = effectiveSafeLoadWrapper
                     )
                     if (result.success) {
                         hookedClass = candidate.className
@@ -588,7 +672,7 @@ object PatchEngine {
                     cleanupUnselectedAbiDirs(libDir, setOf("armeabi-v7a"), listener)
                     listOf("armeabi-v7a")
                 }
-                request.archMode == 1 && request.manualArchs.isNotEmpty() -> {
+                effectiveArchMode == 1 && request.manualArchs.isNotEmpty() -> {
                     listener.onLog("Manual architectures: ${request.manualArchs.joinToString(", ")}")
                     turboKeepAbis = request.manualArchs.toSet()
                     cleanupUnselectedAbiDirs(libDir, request.manualArchs.toSet(), listener)
@@ -654,6 +738,23 @@ object PatchEngine {
                     readyFile.copyTo(targetLib, overwrite = true)
                     injectedAbis.add(abi)
                     listener.onLog("ELF verified & added: lib/$abi/${libInfo.fileName}")
+                    val elfReport = runCatching { ElfAnalyzer.analyze(readyFile, symbolLimit = 0) }.getOrNull()
+                    if (elfReport != null && elfReport.isValidElf) {
+                        if (!elfReport.is16KbAligned) {
+                            listener.onLog("Warning [ELF 16KB]: ${libInfo.fileName} ($abi) PT_LOAD alignment is ${elfReport.minLoadAlign}B (below 16 KB).")
+                        }
+                        val bundledForAbi = existingLibsByAbi[abi].orEmpty() + libInfo.fileName
+                        val missingDeps = ApkIntegrityVerifier.findMissingNeededDependencies(
+                            neededLibraries = elfReport.neededLibraries,
+                            bundledAbiLibNames = bundledForAbi
+                        )
+                        if (missingDeps.isNotEmpty()) {
+                            listener.onLog(
+                                "Warning [DT_NEEDED]: lib/$abi/${libInfo.fileName} requires missing lib(s): " +
+                                    missingDeps.joinToString(", ")
+                            )
+                        }
+                    }
 
                     val userScriptFile = request.embeddedScriptPath?.let { File(it) }
                         ?.takeIf { it.exists() && it.isFile && it.length() > 0L }
@@ -677,7 +778,7 @@ object PatchEngine {
                     }
 
                     val (finalConfigJson, shouldBundleScript) = ConfigValidator.prepareScriptConfig(
-                        normalizedJson = configCheck.normalizedJson,
+                        normalizedJson = effectiveConfigJson,
                         scriptFileName = libInfo.scriptFileName,
                         hasBundledScript = effectiveScriptFile != null
                     )
@@ -699,6 +800,24 @@ object PatchEngine {
 
             if (injectedAbis.isEmpty()) {
                 throw IllegalStateException("No valid Frida Gadget binary was injected (check source availability or ELF ABI match).")
+            }
+            val postAbiCheck = PatchSafetyGuard.checkPartialAbiCoverage(
+                existingAbis = existingAbis,
+                injectedAbis = injectedAbis,
+                safeLoadWrapper = effectiveSafeLoadWrapper
+            )
+            if (!postAbiCheck.isSafe) {
+                throw IllegalStateException(postAbiCheck.blockingError ?: "Injected ABI mismatch.")
+            }
+            if (postAbiCheck.warning != null) {
+                listener.onLog(postAbiCheck.warning)
+                if (!effectiveSafeLoadWrapper && existingAbis.isNotEmpty()) {
+                    // Prevent Android from picking an unpatched preferred ABI (e.g. arm64-v8a) and throwing UnsatisfiedLinkError
+                    val safeKeep = injectedAbis.toSet()
+                    turboKeepAbis = safeKeep
+                    cleanupUnselectedAbiDirs(libDir, safeKeep, listener)
+                    listener.onLog("Trimmed unpatched ABI folder(s) so runtime stays aligned with [${safeKeep.sorted().joinToString(", ")}].")
+                }
             }
 
             // Step 4B: Wave 2 Stage 2 — Universal Payload Lab (Multi-.so, Extra DEX, assets/res/raw overlays)
@@ -735,11 +854,11 @@ object PatchEngine {
                 }
             }
 
-            if (request.forceExtractNativeLibs || request.enableDebuggable) {
+            if (effectiveForceExtract || request.enableDebuggable) {
                 listener.onLog("Checking binary AndroidManifest.xml flags...")
                 val axmlResult = AxmlPatcher.patchApplicationFlags(
                     manifestFile = manifestFile,
-                    forceExtractNativeLibs = request.forceExtractNativeLibs,
+                    forceExtractNativeLibs = effectiveForceExtract,
                     enableDebuggable = request.enableDebuggable
                 )
                 when {
@@ -854,6 +973,18 @@ object PatchEngine {
             if (manifestFile.exists() && manifestFile.isFile) {
                 afterManifestBytes = runCatching { manifestFile.readBytes() }.getOrNull()
             }
+            val postAxmlReport = afterManifestBytes?.let { AxmlIntegrityValidator.validate(it) }
+            if (postAxmlReport != null) {
+                if (!postAxmlReport.isValid && preAxmlReport?.isValid == true && beforeManifestBytes != null) {
+                    diagListener.onLog("ERROR [AXML]: Manifest patch broke structure (${postAxmlReport.errors.joinToString("; ")}). Rolling back to original AndroidManifest.xml!")
+                    manifestFile.writeBytes(beforeManifestBytes)
+                    afterManifestBytes = beforeManifestBytes
+                } else if (!postAxmlReport.isValid) {
+                    diagListener.onLog("Warning [AXML]: Output manifest reported issue(s): ${postAxmlReport.errors.joinToString("; ")}")
+                } else {
+                    diagListener.onLog("Post-patch ${postAxmlReport.summaryLine}")
+                }
+            }
             val manifestDiff = ManifestDiffBuilder.buildDiff(beforeManifestBytes, afterManifestBytes)
             if (manifestDiff.addedCount > 0 || manifestDiff.removedCount > 0) {
                 diagListener.onLog("Manifest diff: +${manifestDiff.addedCount} / -${manifestDiff.removedCount} line(s)")
@@ -912,6 +1043,22 @@ object PatchEngine {
                 runCatching { bundleDir.deleteRecursively() }
             }
             currentCoroutineContext().ensureActive()
+
+            // Phase 1 Post-Build Integrity Verifier (alignment, duplicates, DEX magic, ABI coverage)
+            val integrityReport = ApkIntegrityVerifier.verifyApk(
+                apkFile = repackedZip,
+                expectedLibFileName = libInfo.fileName,
+                check16KbAlignment = true
+            )
+            diagListener.onLog(integrityReport.summaryLine)
+            integrityReport.warnings.take(8).forEach { w ->
+                diagListener.onLog("Warning [Integrity]: $w")
+            }
+            if (!integrityReport.isValid) {
+                throw IllegalStateException(
+                    "Post-build APK integrity check failed: ${integrityReport.errors.joinToString("; ")}"
+                )
+            }
 
             // Step 6: Sign with bound or active persistent identity & verify with ApkVerifier
             listener.onStep(5, 0.9f)
@@ -1006,6 +1153,18 @@ object PatchEngine {
                 skippedUntouchedBytes = turboSkippedBytes
             )
             PatchStorage.recordReport(context, report)
+            SmartBuildProfileStore.recordProfile(
+                storeDir = context.filesDir,
+                profile = SmartBuildProfileStore.BuildProfile(
+                    packageName = finalPackageName,
+                    preferredHookMethod = effectiveHookMethod,
+                    safeLoadWrapper = effectiveSafeLoadWrapper,
+                    forceExtractNativeLibs = effectiveForceExtract,
+                    archMode = effectiveArchMode,
+                    lastStatus = "VERIFIED_OK",
+                    lastCrashCause = ""
+                )
+            )
             report
         } catch (ce: CancellationException) {
             BuildTelemetry.finish("CANCELLED")

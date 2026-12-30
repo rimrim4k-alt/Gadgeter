@@ -1,13 +1,16 @@
 package top.wsdx233.gadgeter.patcher
 
 import android.content.Context
+import android.os.Build
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.DexFileFactory
 import com.android.tools.smali.dexlib2.Opcodes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import top.wsdx233.gadgeter.util.SmartBuildProfileStore
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
 /**
@@ -38,7 +41,8 @@ object ApkInspector {
         val detectedFrameworks: List<String> = emptyList(),
         val feasibilityScore: Int = 85,
         val feasibilityLevel: String = "HIGH",
-        val radarNotes: List<String> = emptyList()
+        val radarNotes: List<String> = emptyList(),
+        val compatibilityReport: PreBuildCompatibilityChecker.CompatibilityReport? = null
     )
 
     data class DexBrowseResult(
@@ -99,11 +103,19 @@ object ApkInspector {
         val frameworks = LinkedHashSet<String>()
         var dexCount = 0
         var packerHint: String? = null
+        var hasCompressedSo = false
+        var axmlReport: AxmlIntegrityValidator.AxmlReport? = null
         var manifestConfig = ApkUtils.AppConfig(applicationName = null, mainActivityName = null)
         var verifyResult = ApkSignerUtil.VerificationResult(isVerified = false)
 
         if (!isBundle) {
             manifestConfig = ApkUtils.findAppConfig(inputFile)
+            axmlReport = runCatching {
+                ZipFile(inputFile).use { zip ->
+                    val entry = zip.getEntry("AndroidManifest.xml") ?: return@use null
+                    zip.getInputStream(entry).use { it.readBytes() }
+                }?.let { AxmlIntegrityValidator.validate(it) }
+            }.getOrNull()
             verifyResult = if (inputFile.length() > 80L * 1024L * 1024L) {
                 fastSignatureCheck(inputFile)
             } else {
@@ -115,7 +127,8 @@ object ApkInspector {
                 abis = abis,
                 frameworks = frameworks,
                 onDexCount = { dexCount += it },
-                onPackerHint = { if (packerHint == null) packerHint = it }
+                onPackerHint = { if (packerHint == null) packerHint = it },
+                onCompressedSo = { hasCompressedSo = true }
             )
             for (split in installedSplits) {
                 scanZipEntries(
@@ -123,7 +136,8 @@ object ApkInspector {
                     abis = abis,
                     frameworks = frameworks,
                     onDexCount = { dexCount += it },
-                    onPackerHint = { if (packerHint == null) packerHint = it }
+                    onPackerHint = { if (packerHint == null) packerHint = it },
+                    onCompressedSo = { hasCompressedSo = true }
                 )
             }
         } else {
@@ -154,15 +168,30 @@ object ApkInspector {
         val sortedAbis = abis.sorted()
         val sortedFrameworks = frameworks.toList()
 
-        val (score, level, notes) = computeFeasibility(
-            isBundle = isBundle,
-            splitCount = splitCount,
-            dexCount = realDexCount,
-            abis = sortedAbis,
-            applicationClass = manifestConfig.applicationName,
-            candidateCount = manifestConfig.candidateClasses.size,
-            packerHint = packerHint,
-            frameworks = sortedFrameworks
+        val priorCrashCause = if (manifestConfig.packageName.isNotBlank()) {
+            AutoTuneEngine.parseCrashCauseOrNull(
+                SmartBuildProfileStore.getProfile(context.filesDir, manifestConfig.packageName)?.lastCrashCause
+            )
+        } else null
+        val deviceAbis = runCatching { Build.SUPPORTED_ABIS?.toList().orEmpty() }.getOrDefault(emptyList())
+        val compat = PreBuildCompatibilityChecker.evaluate(
+            PreBuildCompatibilityChecker.CompatibilityInput(
+                isBundle = isBundle,
+                splitCount = splitCount,
+                dexCount = realDexCount,
+                existingAbis = sortedAbis,
+                deviceAbis = deviceAbis,
+                applicationClass = manifestConfig.applicationName,
+                candidateCount = manifestConfig.candidateClasses.size,
+                packerHint = packerHint,
+                frameworks = sortedFrameworks,
+                hasCompressedSo = hasCompressedSo,
+                axmlValid = axmlReport?.isValid ?: true,
+                hasMultiProcess = axmlReport?.hasMultiProcessComponents == true,
+                requiresSplits = axmlReport?.requiresSplits == true,
+                duplicateAuthoritiesCount = axmlReport?.duplicateAuthorities?.size ?: 0,
+                priorCrashCause = priorCrashCause
+            )
         )
 
         InspectionReport(
@@ -184,9 +213,10 @@ object ApkInspector {
             candidateClasses = manifestConfig.candidateClasses,
             detectedPackerHint = packerHint,
             detectedFrameworks = sortedFrameworks,
-            feasibilityScore = score,
-            feasibilityLevel = level,
-            radarNotes = notes
+            feasibilityScore = compat.score,
+            feasibilityLevel = compat.levelName,
+            radarNotes = compat.findings.map { it.message },
+            compatibilityReport = compat
         )
     }
 
@@ -329,20 +359,25 @@ object ApkInspector {
         abis: MutableSet<String>,
         frameworks: MutableSet<String>,
         onDexCount: (Int) -> Unit,
-        onPackerHint: (String) -> Unit
+        onPackerHint: (String) -> Unit,
+        onCompressedSo: () -> Unit
     ) {
         var localDex = 0
         runCatching {
             ZipFile(apkFile).use { zip ->
                 val entries = zip.entries()
                 while (entries.hasMoreElements()) {
-                    val name = entries.nextElement().name
+                    val entry = entries.nextElement()
+                    val name = entry.name
                     when {
                         !name.contains('/') && name.startsWith("classes") && name.endsWith(".dex") -> localDex++
                         name == "assets/index.android.bundle" -> frameworks.add("React Native")
                         name == "assets/www/cordova.js" -> frameworks.add("Cordova / Capacitor")
                         name.startsWith("assemblies/") && name.endsWith(".dll") -> frameworks.add("Xamarin / .NET MAUI")
                         name.startsWith("lib/") && name.endsWith(".so") -> {
+                            if (entry.method != ZipEntry.STORED) {
+                                onCompressedSo()
+                            }
                             val parts = name.split('/')
                             if (parts.size >= 3) {
                                 abis.add(parts[1])

@@ -55,7 +55,9 @@ import kotlinx.coroutines.launch
 import top.wsdx233.gadgeter.R
 import top.wsdx233.gadgeter.ui.components.GroupedCard
 import top.wsdx233.gadgeter.ui.components.GroupedDivider
+import androidx.compose.ui.graphics.Color
 import top.wsdx233.gadgeter.ui.components.PulseStatusDot
+import top.wsdx233.gadgeter.ui.components.ToolHeroBanner
 import top.wsdx233.gadgeter.ui.theme.AmberWarning
 import top.wsdx233.gadgeter.ui.theme.AmberWarningContainer
 import top.wsdx233.gadgeter.ui.theme.ConsoleBackground
@@ -63,8 +65,10 @@ import top.wsdx233.gadgeter.ui.theme.ConsoleText
 import top.wsdx233.gadgeter.ui.theme.EmeraldSuccess
 import top.wsdx233.gadgeter.ui.theme.EmeraldSuccessContainer
 import top.wsdx233.gadgeter.ui.theme.JetBrainsMonoFontFamily
+import top.wsdx233.gadgeter.util.CrashLogAnalyzer
 import top.wsdx233.gadgeter.util.PerfBenchmarkStore
 import top.wsdx233.gadgeter.util.ShizukuBridge
+import top.wsdx233.gadgeter.util.SmartBuildProfileStore
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,6 +88,10 @@ fun ShizukuControlSheet(
     var benchmark by remember(packageName) {
         mutableStateOf(PerfBenchmarkStore.load(context, packageName))
     }
+    var crashReport by remember(packageName) {
+        mutableStateOf<CrashLogAnalyzer.CrashReport?>(null)
+    }
+    var appliedFixNote by remember(packageName) { mutableStateOf("") }
 
     fun refreshStatus() {
         status = ShizukuBridge.detectStatus(context)
@@ -116,29 +124,31 @@ fun ShizukuControlSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            val heroAccent = when (status) {
+                ShizukuBridge.Status.READY -> EmeraldSuccess
+                ShizukuBridge.Status.NOT_INSTALLED -> Color(0xFFB0B7BE)
+                else -> AmberWarning
+            }
+            val heroEyebrow = when (status) {
+                ShizukuBridge.Status.READY -> "BRIDGE · READY"
+                ShizukuBridge.Status.PERMISSION_REQUIRED -> "BRIDGE · AUTH"
+                ShizukuBridge.Status.NOT_RUNNING -> "BRIDGE · OFFLINE"
+                ShizukuBridge.Status.NOT_INSTALLED -> "OPTIONAL BRIDGE"
+            }
+            ToolHeroBanner(
+                imageRes = R.drawable.img_shizuku_deck_banner_1798628172165,
+                eyebrow = heroEyebrow,
+                title = stringResource(R.string.shizuku_title),
+                subtitle = stringResource(R.string.shizuku_optional_note),
+                accentColor = heroAccent,
+                showPulseDot = status == ShizukuBridge.Status.READY,
+                height = 112.dp
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.shizuku_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = stringResource(R.string.shizuku_optional_note),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 IconButton(onClick = { refreshStatus() }, modifier = Modifier.testTag("shizuku_refresh_button")) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White)
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("shizuku_close_button")) {
-                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.cancel), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.cancel), tint = Color.White)
                 }
             }
 
@@ -258,6 +268,125 @@ fun ShizukuControlSheet(
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                     ) {
                         Text(stringResource(R.string.shizuku_action_pull), maxLines = 1)
+                    }
+                }
+
+                // 5-second Post-Install Launch Smoke Test
+                OutlinedButton(
+                    onClick = {
+                        runAction("SMOKE TEST") {
+                            val sr = ShizukuBridge.runSmokeTest(packageName, waitSeconds = 5)
+                            if (sr.status == ShizukuBridge.SmokeStatus.ALIVE_OK) {
+                                val prev = SmartBuildProfileStore.getProfile(context.filesDir, packageName)
+                                SmartBuildProfileStore.recordProfile(
+                                    context.filesDir,
+                                    (prev ?: SmartBuildProfileStore.BuildProfile(packageName = packageName)).copy(
+                                        lastStatus = "VERIFIED_LAUNCH",
+                                        lastCrashCause = "",
+                                        updatedAtMillis = System.currentTimeMillis()
+                                    )
+                                )
+                                "OK: $packageName stayed alive for ${sr.aliveSeconds}s"
+                            } else {
+                                crashReport = sr.crashReport
+                                appliedFixNote = ""
+                                val cause = sr.crashReport?.cause
+                                if (cause != null && cause != CrashLogAnalyzer.Cause.NONE_FOUND) {
+                                    SmartBuildProfileStore.recordCrash(context.filesDir, packageName, cause)
+                                }
+                                "EXITED EARLY (${sr.aliveSeconds}s): ${sr.detail}\n${sr.crashReport?.suggestion.orEmpty()}".trim()
+                            }
+                        }
+                    },
+                    enabled = packageName.isNotBlank() && !busy,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("shizuku_smoke_test_button")
+                ) {
+                    Text(stringResource(R.string.smoke_test_btn), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+
+                // Launch Crash Log Analyzer (reads crash buffer / logcat via Shizuku)
+                Button(
+                    onClick = {
+                        runAction("CRASH LOG") {
+                            val report = ShizukuBridge.readCrashLog(packageName)
+                            crashReport = report
+                            appliedFixNote = ""
+                            if (packageName.isNotBlank() && report.cause != CrashLogAnalyzer.Cause.NONE_FOUND) {
+                                SmartBuildProfileStore.recordCrash(context.filesDir, packageName, report.cause)
+                            }
+                            if (report.excerpt.isNotBlank()) {
+                                "${report.headline}\n${report.suggestion}\n\n${report.excerpt}"
+                            } else {
+                                "${report.headline}\n${report.suggestion}"
+                            }
+                        }
+                    },
+                    enabled = !busy,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("shizuku_crash_log_button")
+                ) {
+                    Text(stringResource(R.string.crash_log_btn), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+
+                crashReport?.let { report ->
+                    val isClean = report.cause == CrashLogAnalyzer.Cause.NONE_FOUND
+                    val fixPreset = remember(report.cause) { SmartBuildProfileStore.suggestFix(report.cause) }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().testTag("shizuku_crash_card"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isClean) EmeraldSuccessContainer else AmberWarningContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isClean) EmeraldSuccess.copy(alpha = 0.35f) else AmberWarning.copy(alpha = 0.45f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = report.headline,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isClean) EmeraldSuccess else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = report.suggestion,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                            )
+                            if (fixPreset != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val applied = SmartBuildProfileStore.applyFixToCache(context.cacheDir, fixPreset)
+                                        appliedFixNote = if (applied.isNotEmpty()) {
+                                            applied.joinToString(" · ")
+                                        } else {
+                                            fixPreset.summary
+                                        }
+                                        outputLog = "[AUTO-FIX APPLIED]\n${fixPreset.summary}\n$appliedFixNote"
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("shizuku_apply_fix_button")
+                                ) {
+                                    Text(stringResource(R.string.crash_fix_apply_btn), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                            }
+                            if (appliedFixNote.isNotBlank()) {
+                                Text(
+                                    text = "${stringResource(R.string.crash_fix_applied)}: $appliedFixNote",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = EmeraldSuccess,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
 
