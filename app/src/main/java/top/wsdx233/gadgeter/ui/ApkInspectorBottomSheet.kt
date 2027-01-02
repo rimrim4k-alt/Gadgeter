@@ -100,6 +100,7 @@ fun ApkInspectorBottomSheet(
     var showElfAnalyzer by remember(report) { mutableStateOf(false) }
     var showXRaySheet by remember(report) { mutableStateOf(false) }
     var showRadarSheet by remember(report) { mutableStateOf(false) }
+    var showUniverseSheet by remember(report) { mutableStateOf(false) }
     var diffCompareFile by remember(report) { mutableStateOf<File?>(null) }
 
     val diffPickerLauncher = rememberLauncherForActivityResult(
@@ -299,6 +300,29 @@ fun ApkInspectorBottomSheet(
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                Surface(
+                                    onClick = { showUniverseSheet = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = EmeraldSuccessContainer,
+                                    border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("inspector_open_universe_button")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.universe_button),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            color = EmeraldSuccess,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                                 InspectorToolPill(
                                     label = stringResource(R.string.elf_analyzer_button),
                                     testTag = "inspector_open_elf_analyzer_button",
@@ -811,6 +835,13 @@ fun ApkInspectorBottomSheet(
             apkFile = report.file,
             onSelectTargetClass = { cls -> selectedClass = cls },
             onDismiss = { showRadarSheet = false }
+        )
+    }
+
+    if (showUniverseSheet && report != null && !report.isBundleArchive) {
+        ApkUniverseSheet(
+            report = report,
+            onDismiss = { showUniverseSheet = false }
         )
     }
 

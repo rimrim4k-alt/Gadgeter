@@ -15,11 +15,21 @@ import androidx.core.content.ContextCompat
  */
 object PermissionChecker {
 
+    enum class NextStep {
+        INSTALL_APPS,
+        NOTIFICATIONS,
+        FILES_SAF,
+        SHIZUKU_AUTH,
+        SHIZUKU_START,
+        ALL_DONE
+    }
+
     data class Snapshot(
         val canInstallPackages: Boolean,
         val notificationsGranted: Boolean,
         val hasWorkspaceFolder: Boolean,
-        val shizukuStatus: ShizukuBridge.Status
+        val shizukuStatus: ShizukuBridge.Status,
+        val workspaceFolderLabel: String = ""
     ) {
         val grantedCount: Int
             get() = countGranted(
@@ -29,8 +39,16 @@ object PermissionChecker {
                 shizukuReady = shizukuStatus == ShizukuBridge.Status.READY
             )
         val totalCount: Int = 4
+        val progressFraction: Float get() = grantedCount.toFloat() / totalCount.toFloat()
         val allRecommendedGranted: Boolean
             get() = canInstallPackages && notificationsGranted
+        val nextStep: NextStep
+            get() = nextMissingStep(
+                canInstallPackages = canInstallPackages,
+                notificationsGranted = notificationsGranted,
+                hasWorkspaceFolder = hasWorkspaceFolder,
+                shizukuStatus = shizukuStatus
+            )
     }
 
     fun inspect(context: Context): Snapshot {
@@ -58,18 +76,36 @@ object PermissionChecker {
         } else {
             false
         }
+        val folderLabel = if (hasValidTree && !savedUri.isNullOrBlank()) {
+            runCatching {
+                val decoded = Uri.decode(savedUri)
+                decoded.substringAfterLast(':').substringAfterLast('/').ifBlank { "SAF" }
+            }.getOrDefault("SAF")
+        } else {
+            ""
+        }
         val shizuku = ShizukuBridge.detectStatus(context)
         return Snapshot(
             canInstallPackages = installOk,
             notificationsGranted = notifOk,
             hasWorkspaceFolder = hasValidTree,
-            shizukuStatus = shizuku
+            shizukuStatus = shizuku,
+            workspaceFolderLabel = folderLabel
         )
     }
 
     fun createInstallSourcesIntent(context: Context): Intent =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
             data = Uri.parse("package:${context.packageName}")
+        }
+
+    fun createNotificationSettingsIntent(context: Context): Intent =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+        } else {
+            createAppDetailsIntent(context)
         }
 
     fun createAppDetailsIntent(context: Context): Intent =
@@ -85,7 +121,7 @@ object PermissionChecker {
         true
     }.getOrDefault(false)
 
-    // --- Pure testable helper ---
+    // --- Pure testable helpers ---
 
     fun countGranted(
         canInstallPackages: Boolean,
@@ -99,5 +135,19 @@ object PermissionChecker {
         if (hasWorkspaceFolder) count++
         if (shizukuReady) count++
         return count
+    }
+
+    fun nextMissingStep(
+        canInstallPackages: Boolean,
+        notificationsGranted: Boolean,
+        hasWorkspaceFolder: Boolean,
+        shizukuStatus: ShizukuBridge.Status
+    ): NextStep = when {
+        !canInstallPackages -> NextStep.INSTALL_APPS
+        !notificationsGranted -> NextStep.NOTIFICATIONS
+        !hasWorkspaceFolder -> NextStep.FILES_SAF
+        shizukuStatus == ShizukuBridge.Status.PERMISSION_REQUIRED -> NextStep.SHIZUKU_AUTH
+        shizukuStatus == ShizukuBridge.Status.NOT_RUNNING -> NextStep.SHIZUKU_START
+        else -> NextStep.ALL_DONE
     }
 }
